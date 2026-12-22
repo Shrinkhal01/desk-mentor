@@ -151,11 +151,11 @@ def test_the_buttons_come_with_the_mouse(app):
     companion.mouse_is_near = True
     companion.refresh()
     assert companion.card.names == ["Type", "Pause", "Stop"]
-    assert companion.card.state.text() == "Watching"
+    assert companion.card.message.text() == "Watching"
     companion.set_paused(True)
     assert companion.card.names == ["Type", "Go on", "Stop"]
     letters = sum(companion.card.fontMetrics().horizontalAdvance(word)
-                  for word in ["Paused", "Type", "Go on", "Stop"])
+                  for word in ["Type", "Go on", "Stop"])
     assert companion.card.width() > letters  # nothing is squeezed
 
 
@@ -168,7 +168,7 @@ def test_the_eye_becomes_dim_when_nothing_happens(app):
     companion._look_for_the_mouse = lambda: None
     for _ in range(40):
         companion.tick()
-    assert companion.eye.windowOpacity() < 0.55
+    assert companion.eye.windowOpacity() < 0.65
     companion.say("Look at line 2.")
     for _ in range(40):
         companion.tick()
@@ -239,27 +239,77 @@ def test_every_option_fits_in_the_start_window(app):
     app.start_window.hide()
 
 
-def test_the_logo_changes_with_the_state():
+def follow(pose, state, seconds, start=0.0, **details):
+    """Play some seconds of a state, 30 pictures a second. Return the biggest single change."""
+    biggest = 0
+    for number in range(round(seconds * 30)):
+        before = (pose.lid, pose.smile, pose.x, pose.y, *pose.bars)
+        pose.move(state, start + number / 30, **details)
+        after = (pose.lid, pose.smile, pose.x, pose.y, *pose.bars)
+        biggest = max(biggest, max(abs(new - old) for new, old in zip(after, before)))
+    return biggest
+
+
+def test_each_state_has_its_own_calm_movement():
+    from desk_mentor.logo import Pose
+    pose = Pose()
+    follow(pose, "watching", 3)
+    assert pose.lid < 0.01 and not pose.move("watching", 3.0)   # open, and nothing moves
+    assert follow(pose, "thinking", 2, start=3) < 0.3            # it glides and never jumps
+    assert pose.y < -0.8 and max(pose.bars) < 0.5               # looks up, with three dots
+    follow(pose, "hearing", 1, start=5, level=0.8)
+    assert pose.bars[0] > 1.3
+    follow(pose, "watching", 0.8, start=8, is_good=True)
+    assert pose.smile > 0.9
+    follow(pose, "closed", 1, start=9)
+    assert pose.lid > 0.99
+
+
+def test_it_blinks_only_while_it_waits():
+    from desk_mentor.logo import BLINK_EVERY, Pose
+    lids = []
+    pose = Pose()
+    for number in range(round(BLINK_EVERY * 30)):
+        pose.move("listening", number / 30)
+        lids.append(pose.lid)
+    assert max(lids[60:]) > 0.9 and lids[-60] < 0.01
+    assert follow(pose, "working", BLINK_EVERY) < 0.4 and pose.lid < 0.01
+
+
+def test_the_eye_is_drawn_in_every_state():
     from PySide6.QtCore import QRectF
     from PySide6.QtGui import QImage, QPainter
 
-    from desk_mentor.logo import draw_logo
+    from desk_mentor.logo import Pose, draw_eye
     QApplication.instance() or QApplication([])
 
-    def picture(state, moment):
+    def picture(state, has_problem=False):
+        pose = Pose()
+        pose.move(state, 1.0)
         image = QImage(80, 64, QImage.Format_ARGB32_Premultiplied)
         image.fill(Qt.transparent)
         painter = QPainter(image)
-        draw_logo(painter, QRectF(0, 0, 80, 64), state, moment)
+        draw_eye(painter, QRectF(6, 6, 64, 46), pose, 1.0, has_problem)
         painter.end()
         return bytes(image.constBits())
 
-    awake = picture("watching", 1)
-    assert any(awake)
-    assert picture("watching", 2) == awake
-    assert picture("watching", 4.9) == picture("off", 0) != awake  # it blinks
-    assert picture("thinking", 1) != awake
-    assert picture("speaking", 0.3) != picture("speaking", 0.6)    # the waves move
+    pictures = {picture("watching"), picture("thinking"), picture("closed"), picture("working"),
+                picture("watching", has_problem=True)}
+    assert len(pictures) == 5 and all(any(one) for one in pictures)
+
+
+def test_with_a_voice_you_read_only_what_you_hear(app, monkeypatch):
+    pretend_session(monkeypatch, Brain(), Eyes({"max_side": 1600}))
+    app.start(TEACH)
+    assert wait_until(app, lambda: app.companion.state == "listening")
+    for kind, text in (("mentor_starts", ""), ("mentor", "One."), ("saying", "One."),
+                       ("mentor", "Two."), ("saying", "Two.")):
+        app.on_message(kind, text)
+    assert app.companion.card.message.text() == "Two."
+    app.on_message("mentor_ends", "")
+    assert "One. Two." in app.panel.history.toPlainText()  # the whole answer is in the panel
+    app.stop()
+    assert wait_until(app, lambda: app.closed)
 
 
 def test_a_small_label_says_what_it_does_and_stops_only_this_answer(app, monkeypatch):
@@ -272,8 +322,17 @@ def test_a_small_label_says_what_it_does_and_stops_only_this_answer(app, monkeyp
     app.companion.set_state("thinking")
     card = app.companion.card
     assert wait_until(app, lambda: card.isVisible())
-    assert card.state.text() == "Thinking" and card.names == ["\u25a0"] and card.height() < 48
-    app.on_button("\u25a0")
+    assert card.message.text() == "Thinking" and card.height() < 40
+    assert card.stop_button.isVisible() and card.names == []
+    card.stop_button.click()
     assert stopped and app.is_running()
+
+    app.companion.set_state("working")
+    width = 0
+    for step in ("Looking at the screen", "Clicking", "Opening a page with a very long name in it"):
+        app.on_message("step", step)
+        assert card.message.text()[:8] == step[:8] and card.height() < 40  # always one line
+        assert card.width() >= width  # it never becomes smaller, so it is not restless
+        width = card.width()
     app.stop()
     assert wait_until(app, lambda: app.closed)

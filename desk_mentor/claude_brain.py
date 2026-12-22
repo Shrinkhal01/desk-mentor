@@ -175,7 +175,7 @@ class ClaudeBrain:
             self.process.stdin.flush()
             for line in self.process.stdout:
                 for doing in read_progress(line):
-                    status.note(f"... {doing}")
+                    status.step(doing)
                 piece = read_piece(line)
                 if piece:
                     self.got_answer = True

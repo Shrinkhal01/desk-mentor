@@ -99,15 +99,16 @@ These numbers are from the test computer. A Mac has other numbers.
 ## The window (`app.py`, `window.py`)
 - **Picture it:** a shop. The seller (window) talks to you, and the baker (second thread) works at the back. If the seller also baked, nobody would answer you, and the window would freeze.
 - They talk in two ways: the baker shouts **news** (`status.tell`), and the seller puts your words in a **queue**.
-- The bar **never takes the keyboard**, **because** you are typing code in another app.
+- The eye and its label **never take the keyboard**, **because** you are typing code in another app.
 - Our own windows are painted grey in the photo, **because** the AI must judge your code and not its own hints.
 - A **lock file** lets only one desk-mentor run, **because** two of them would talk at the same time.
 
 ## The logo (`logo.py`, `tools/make_logo.py`)
-- **Picture it:** a paper puppet. The eye, the pupil, the rays and the three waves are separate pieces of paper on top of each other. Moving one piece makes it look alive.
-- `make_logo.py` cuts the pieces out of one picture. Behind the pupil it paints new white, **because** the pupil can move and must not leave a hole.
-- The rays and waves are **lighter** in the bar, **because** dark violet is hard to see on dark aubergine.
-- The menu bar icon has **one colour**, **because** the Mac turns it black or white by itself.
+- **Picture it:** a puppet made of clear sheets. Body, pupil, lid and smile lie on top of each other. Move one sheet, and the eye comes alive.
+- The four pictures have a **green background**, like in film studios (**chroma key**). A pixel belongs to the eye if its green is not much stronger than its red and blue. **Example:** (0, 255, 0) is background, (233, 84, 32) is the orange of the eye.
+- Each state only sets a **goal**. The pose moves a part of the way there in each picture (**easing**). **Example:** the lid goes 1.0, 0.8, 0.6, 0.5... and never jumps from 1 to 0.
+- When nothing moves, it draws nothing, **because** a mentor that always wiggles takes your attention and your battery.
+- The rule for the whole screen, acronym **CALM**: **C**olours from one family, **A**ppear only when needed, **L**ine by line (one line, not many cards), **M**ove slowly.
 
 ## Session (`session.py`)
 - One loop: hear -> look -> think -> speak.

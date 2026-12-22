@@ -17,7 +17,7 @@ import time
 from . import status as news
 from .errors import MentorError, ToolError
 from .settings import PROJECT_FOLDER
-from .tools import DeskDiveTools
+from .tools import DeskDiveTools, describe
 
 MODES = {"risky": "standard", "everything": "step_confirm"}
 
@@ -190,22 +190,23 @@ class Hands:
 def describe_tool(name, details):
     """Say in a few words what Claude is doing now."""
     if name.endswith("desktop_observe"):
-        return "looking at the screen"
+        return describe("look", {})
     if name.endswith("_note"):
-        return f"writing the note: {details.get('title', '')}"
+        return describe("write_note", details)
     if name.endswith("overlay_annotate"):
-        return "drawing on the screen"
+        return "Drawing on the screen"
     if not name.endswith("desktop_act"):
         return ""
 
     update = details.get("update") or {}
-    semantic = update.get("semantic_action")
-    if semantic:
-        return f"{semantic.get('intent')}: {semantic.get('target')}"
-
     action = details.get("action") or update.get("ready") or {}
-    if "text" in action:
-        return f"typing: {str(action['text'])[:60]}"
+    wish = update.get("semantic_action") or action.get("semantic_action") or {}
+    if wish.get("intent") == "launch_app":
+        return describe("open_app", {"app": wish.get("target", "an app")})
+    if wish.get("intent") == "open_url":
+        return describe("open_website", {"address": wish.get("target", "")})
     if "key" in action:
-        return "pressing: " + "+".join(action["key"].get("chord", []))
-    return " ".join(action) or "working"
+        return describe("press_keys", {"keys": action["key"].get("chord", [])})
+    if "text" in action:
+        return describe("type_text", {})
+    return describe(next(iter(action), ""), {})

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPu
                                QRadioButton, QTextBrowser, QVBoxLayout, QWidget)
 
 from .engine import BRAINS, JOBS, TALKS, Choices, privacy_text
-from .logo import WIDTH_FOR_HEIGHT, draw_logo
+from .logo import WIDTH_FOR_HEIGHT, Pose, draw_eye
 
 STATE_WORDS = {
     "off": "Off", "preparing": "Getting ready", "listening": "Listening",
@@ -19,17 +19,20 @@ STATE_WORDS = {
 }
 STOP_SIGN = "\u25a0"        # a small square: stop this answer, but not desk-mentor
 EYE_HEIGHT = 34
-EYE_ROOM = 5               # free space around the eye, so it can grow when it hears you
+EYE_ROOM = 6               # free space around the eye, for its soft shadow
 CARD_WIDTH = 330
-GOOD_SECONDS = 5           # how long the rays are green when your code is fine
+CARD_SIDE = 12
+GOOD_SECONDS = 3           # how long it smiles when your code is fine
 KEEP_TEXT_SECONDS = 9      # when it speaks
 KEEP_LONGER_SECONDS = 30   # when you must read
 SECONDS_BRIGHT = 5         # after this long without news, the eye becomes dim
-DIM = 0.45
+DIM = 0.6
 QUIET_STATES = ("listening", "watching", "closed", "off")
 LABEL_STATES = ("preparing", "thinking", "working")  # a small word under the eye
-FADE_MILLISECONDS = 140
-FRAME_MILLISECONDS = 80
+LONGEST_LABEL = 40         # letters, so the label is always one line
+FADE_MILLISECONDS = 160
+MOVING_MILLISECONDS = 33   # 30 pictures a second while something moves
+RESTING_MILLISECONDS = 100
 
 LOOK = """
 * { font-family: TEXT_FONT; font-size: 14px;
@@ -50,7 +53,10 @@ QPushButton#main { background: #E95420; color: #1A0802; border: none; font-weigh
     padding: 9px 18px; }
 QPushButton#word { background: transparent; border: none; padding: 1px 0; font-size: 13px;
     color: #C5C5C5; }
-QPushButton#word:hover { color: #FF7E4D; }
+QPushButton#first { background: transparent; border: none; padding: 1px 0; font-size: 13px;
+    color: #E95420; font-weight: 600; }
+QPushButton#first:hover { color: #FF7E4D; }
+QPushButton#word:hover { color: #E95420; }
 QScrollBar:vertical { background: transparent; width: 8px; }
 QScrollBar::handle:vertical { background: #555555; border-radius: 4px; min-height: 24px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
@@ -78,17 +84,37 @@ def make_look():
 
 
 class Logo(QWidget):
-    """The living logo. The eye looks around, blinks and talks."""
+    """The eye without any movement, for the start window."""
 
     def __init__(self, height):
         super().__init__()
-        self.state = "off"
-        self.setFixedSize(round(height * WIDTH_FOR_HEIGHT), height)
+        self.setFixedSize(round(height * WIDTH_FOR_HEIGHT) + 12, height + 12)
+        self.pose = Pose()
+        self.pose.move("watching", 0)
 
     def paintEvent(self, _event):
         painter = QPainter(self)
-        draw_logo(painter, QRectF(self.rect()), self.state, time.monotonic(),
-                  self.devicePixelRatioF())
+        draw_eye(painter, QRectF(self.rect()).adjusted(6, 6, -6, -6), self.pose,
+                 self.devicePixelRatioF())
+        painter.end()
+
+
+class StopButton(QPushButton):
+    """A small square. We draw it, because a letter would look different in each font."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(20, 20)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Stop this answer")
+        self.setAttribute(Qt.WA_Hover)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor("#E95420" if self.underMouse() else "#C5C5C5"))
+        painter.drawRoundedRect(QRectF(5.5, 5.5, 9, 9), 2, 2)
         painter.end()
 
 
@@ -134,6 +160,7 @@ class Eye(FloatingWindow):
                           EYE_HEIGHT + 2 * EYE_ROOM)
         self.setCursor(Qt.PointingHandCursor)
         self.state = "off"
+        self.pose = Pose()
         self.level = 0.0          # how loud you are, from 0 to 1
         self.good_until = 0.0
         self.has_problem = False
@@ -141,23 +168,29 @@ class Eye(FloatingWindow):
         self.dragged = False
 
     def set_level(self, level):
-        self.level = max(level, self.level * 0.75)  # fall slowly, so it looks calm
+        self.level = max(level, self.level * 0.85)  # fall slowly, so it looks calm
 
     def show_good(self):
         self.good_until = time.monotonic() + GOOD_SECONDS
 
-    def ray_colour(self):
-        if self.has_problem:
-            return "#FCE94F"
-        return "#8AE234" if time.monotonic() < self.good_until else None
+    def wake_up(self):
+        """It starts closed and then opens softly."""
+        self.pose = Pose()
+        self.pose.moment = time.monotonic()
+
+    def move_on(self):
+        """Glide a little further. Return True while something moves."""
+        now = time.monotonic()
+        is_moving = self.pose.move(self.state, now, self.level, now < self.good_until)
+        if is_moving:
+            self.update()
+        return is_moving
 
     def paintEvent(self, _event):
         painter = QPainter(self)
-        grow = EYE_ROOM * min(1.0, self.level) if self.state in ("hearing", "listening") else 0
-        room = EYE_ROOM - grow
-        box = QRectF(self.rect()).adjusted(room, room, -room, -room)
-        draw_logo(painter, box, self.state, time.monotonic(), self.devicePixelRatioF(),
-                  self.ray_colour())
+        room = EYE_ROOM
+        draw_eye(painter, QRectF(self.rect()).adjusted(room, room, -room, -room), self.pose,
+                 self.devicePixelRatioF(), self.has_problem)
         painter.end()
 
     def go_home(self):
@@ -202,7 +235,10 @@ class Eye(FloatingWindow):
 
 
 class Card(FloatingWindow):
-    """The words next to the eye. It comes when there is something to say, and goes away."""
+    """The words under the eye. Usually it is one short line with a small stop button.
+
+    It comes when there is something to say, and goes away again.
+    """
 
     pressed = Signal(str)  # the name of the button
 
@@ -211,73 +247,84 @@ class Card(FloatingWindow):
         self.message = QLabel()
         self.message.setWordWrap(True)
         self.message.setTextFormat(Qt.PlainText)
+        self.stop_button = StopButton()
+        self.stop_button.clicked.connect(lambda: self.pressed.emit(STOP_SIGN))
+        first_line = QHBoxLayout()
+        first_line.setSpacing(8)
+        first_line.addWidget(self.message, 1)
+        first_line.addWidget(self.stop_button, 0, Qt.AlignTop)
+
         self.code = QLabel()
         self.code.setObjectName("code")
         self.code.setWordWrap(True)
         self.code.setTextFormat(Qt.PlainText)
-        self.state = QLabel()
-        self.state.setObjectName("quiet")
 
         self.row = QWidget()
         self.buttons = QHBoxLayout(self.row)
         self.buttons.setContentsMargins(0, 0, 0, 0)
-        self.buttons.setSpacing(14)
-        self.buttons.addWidget(self.state)
-        self.buttons.addStretch(1)
+        self.buttons.setSpacing(16)
         self.names = []
+        self.is_label = False
 
         everything = QVBoxLayout(self)
-        everything.setContentsMargins(14, 10, 14, 10)
+        everything.setContentsMargins(CARD_SIDE, 6, CARD_SIDE, 6)
         everything.setSpacing(8)
-        everything.addWidget(self.message)
+        everything.addLayout(first_line)
         everything.addWidget(self.code)
-        everything.addWidget(self.row)
+        everything.addWidget(self.row, 0, Qt.AlignHCenter)
 
         self.fade = QPropertyAnimation(self, b"windowOpacity", self)
         self.fade.setDuration(FADE_MILLISECONDS)
         self.fade.finished.connect(self._after_fade)
 
-    def set_content(self, message, code, state, names):
+    def set_content(self, message, code="", names=(), can_stop=False, is_label=False,
+                    is_question=False):
         """Show these words and buttons. With nothing to show, the card goes away."""
-        if not (message or code or names or state):
+        if not (message or code or names):
             self.fade_to(0)
             return
+        # While the label changes its words, it never becomes smaller. That would be restless.
+        smallest = self.width() if is_label and self.is_label and self.isVisible() else 0
+        self.is_label = is_label
         self.message.setText(message)
+        self.message.setStyleSheet(f"font-size: 13px; color: {'#C5C5C5' if is_label else '#F2F2F2'};")
+        self.message.setAlignment(Qt.AlignVCenter | (Qt.AlignHCenter if is_label else Qt.AlignLeft))
         self.code.setText(code)
-        self.state.setText(state)
-        self._set_buttons(names)
+        self._set_buttons(list(names), is_question)
         self.message.setVisible(bool(message))
+        self.stop_button.setVisible(can_stop)
         self.code.setVisible(bool(code))
-        self.row.setVisible(bool(names or state))
-        self._fit()
+        self.row.setVisible(bool(names))
+        self._fit(smallest)
         self.fade_to(1)
 
-    def _set_buttons(self, names):
+    def _set_buttons(self, names, is_question):
         if names == self.names:
             return
-        while self.buttons.count() > 2:
-            self.buttons.takeAt(2).widget().deleteLater()
+        while self.buttons.count():
+            self.buttons.takeAt(0).widget().deleteLater()
         for name in names:
             button = QPushButton(name)
-            button.setObjectName("word")
+            # When you must choose, the first answer is the one that we recommend.
+            button.setObjectName("first" if is_question and name == names[0] else "word")
             button.setCursor(Qt.PointingHandCursor)
             button.clicked.connect(lambda _checked=False, name=name: self.pressed.emit(name))
             self.buttons.addWidget(button)
             button.show()  # a hidden button has no size, and the card would be too small
-        self.names = list(names)
+        self.names = names
 
-    def _fit(self):
+    def _fit(self, smallest):
         """Short words get a small card. Long words get more lines, not a wider card."""
+        self.message.ensurePolished()
         letters = QFontMetrics(self.message.font()).horizontalAdvance(self.message.text())
-        width = min(CARD_WIDTH, letters + 32)
-        if self.code.text():
-            width = CARD_WIDTH
-        if self.names or self.state.text():
+        stop = 28 if self.stop_button.isVisibleTo(self) else 0
+        width = CARD_WIDTH if self.code.text() else letters + 2 * CARD_SIDE + 4 + stop
+        if self.names:
             self.buttons.activate()
-            width = max(width, self.buttons.sizeHint().width() + 28)
-        self.setFixedWidth(max(width, 90))
+            width = max(width, self.buttons.sizeHint().width() + 2 * CARD_SIDE)
+        self.setFixedWidth(min(CARD_WIDTH, max(width, smallest)))
         self.layout().activate()
-        self.setFixedHeight(max(self.layout().heightForWidth(self.width()),
+        self.setFixedHeight(max(32, self.layout().heightForWidth(self.width()),
                                 self.layout().minimumSize().height()))
 
     def fade_to(self, strength):
@@ -333,6 +380,7 @@ class Companion(QObject):
         self.is_paused = False
         self.message = ""
         self.code = ""
+        self.step = ""            # what it does right now, such as "Opening Notes"
         self.choices = []         # buttons that you must answer, such as "Use Claude"
         self.mouse_is_near = False
         self.near_since = None
@@ -347,12 +395,13 @@ class Companion(QObject):
 
     def show(self, place=None):
         if not self.eye.isVisible():
+            self.eye.wake_up()
             self.eye.go_home()
             if place:
                 self.eye.move(*place)
             self.eye.stay_on_screen()
         self.eye.show()
-        self.clock.start(FRAME_MILLISECONDS)
+        self.clock.start(MOVING_MILLISECONDS)
         self.refresh()
 
     def hide(self):
@@ -370,6 +419,11 @@ class Companion(QObject):
 
     def set_state(self, state):
         self.state = state
+        self.step = ""
+        self.refresh()
+
+    def set_step(self, step):
+        self.step = step
         self.refresh()
 
     def set_paused(self, paused):
@@ -390,25 +444,34 @@ class Companion(QObject):
     def shown_state(self):
         return "closed" if self.is_paused else self.state
 
+    def label(self):
+        """One short line about what it does, while it is busy or the mouse is near."""
+        if self.is_paused:
+            return "Paused" if self.mouse_is_near else ""
+        if self.state in LABEL_STATES or self.mouse_is_near:
+            words = self.step or STATE_WORDS.get(self.state, self.state)
+            is_long = len(words) > LONGEST_LABEL
+            return words[:LONGEST_LABEL - 1].rstrip() + "\u2026" if is_long else words
+        return ""
+
     def button_names(self):
         if self.choices:
             return self.choices
         if self.mouse_is_near:
             return ["Type", "Go on" if self.is_paused else "Pause", "Stop"]
-        if self.state == "thinking":
-            return [STOP_SIGN]
-        return ["Skip"] if self.state == "speaking" and self.message else []
+        return []
 
     def refresh(self):
         self.busy_until = time.monotonic() + SECONDS_BRIGHT
         self.eye.state = self.shown_state()
-        words = "Paused" if self.is_paused else STATE_WORDS.get(self.state, self.state)
-        has_label = self.state in LABEL_STATES and not self.message and not self.is_paused
-        shows_state = self.mouse_is_near or has_label
-        self.card.set_content(self.message, self.code, words if shows_state else "",
-                              self.button_names())
-        self.card.place_next_to(self.eye)
         self.eye.update()
+        self.clock.setInterval(MOVING_MILLISECONDS)
+        is_talking = self.state == "speaking" and bool(self.message)
+        can_stop = (self.state == "thinking" or is_talking) and not self.is_paused
+        self.card.set_content(self.message or self.label(), self.code, self.button_names(),
+                              can_stop and not self.choices, is_label=not self.message,
+                              is_question=bool(self.choices))
+        self.card.place_next_to(self.eye)
 
     def _eye_moved(self):
         self.card.place_next_to(self.eye)
@@ -419,13 +482,16 @@ class Companion(QObject):
     def tick(self):
         self._look_for_the_mouse()
         self.eye.set_level(0)
+        is_moving = self.eye.move_on()
         is_quiet = (self.shown_state() in QUIET_STATES and not self.message
                     and not self.mouse_is_near and time.monotonic() > self.busy_until)
         wanted = DIM if is_quiet else 1.0
         now = self.eye.windowOpacity()
         if abs(wanted - now) > 0.02:
-            self.eye.setWindowOpacity(now + (wanted - now) * 0.25)
-        self.eye.update()
+            self.eye.setWindowOpacity(now + (wanted - now) * 0.15)
+            is_moving = True
+        # Nothing moves most of the time, and then it hardly uses the processor.
+        self.clock.setInterval(MOVING_MILLISECONDS if is_moving else RESTING_MILLISECONDS)
 
     def _look_for_the_mouse(self):
         """The buttons come when the mouse rests on the eye, and go when it leaves."""
@@ -536,8 +602,7 @@ class StartWindow(QWidget):
         everything.setSpacing(4)
         head = QHBoxLayout()
         head.setSpacing(12)
-        self.logo = Logo(52)
-        self.logo.state = "watching"
+        self.logo = Logo(44)
         title = QLabel("desk-mentor")
         title.setObjectName("title")
         head.addWidget(self.logo)

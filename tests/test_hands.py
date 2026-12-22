@@ -107,10 +107,12 @@ def test_shows_what_claude_is_doing():
     part = {"type": "tool_use", "name": "mcp__deskdive__desktop_act",
             "input": {"action": {"text": "hello"}}}
     line = json.dumps({"type": "assistant", "message": {"content": [part]}})
-    assert read_progress(line) == ["typing: hello"]
+    assert read_progress(line) == ["Typing"]
     assert read_progress("not json") == []
     act = "desktop_act"
-    assert describe_tool(act, {"action": {"key": {"chord": ["cmd", "s"]}}}) == "pressing: cmd+s"
-    assert describe_tool(act, {"action": {"click": {}}}) == "click"
+    assert describe_tool(act, {"action": {"key": {"chord": ["cmd", "s"]}}}) == "Pressing cmd+s"
+    assert describe_tool(act, {"action": {"click": {}}}) == "Clicking"
     launch = {"semantic_action": {"intent": "launch_app", "target": "Notes"}}
-    assert describe_tool(act, {"update": launch}) == "launch_app: Notes"
+    assert describe_tool(act, {"update": launch}) == "Opening Notes"
+    page = {"semantic_action": {"intent": "open_url", "target": "https://mail.google.com/mail/u/0"}}
+    assert describe_tool(act, {"action": page}) == "Opening mail.google.com"  # not "semantic_action"

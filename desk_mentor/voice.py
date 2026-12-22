@@ -135,6 +135,7 @@ class Voice:
         if not isinstance(sound, Exception):
             try:
                 status.set_state("speaking")
+                status.tell("saying", sentence)
                 return play_sound(*sound)
             except MentorError as error:
                 sound = error
@@ -151,9 +152,11 @@ class Voice:
         if not sound:
             raise MentorError("Gemini sent no sound.")
         status.set_state("speaking")
+        status.tell("saying", speech)
         return play_wav(base64.b64decode(sound))
 
     def _mac_say(self, speech):
+        status.tell("saying", speech)
         if not shutil.which("say"):
             print("  (No voice on this computer. Please read the text.)")
             return SPOKE_ALL

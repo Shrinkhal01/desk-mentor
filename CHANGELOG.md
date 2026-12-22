@@ -6,6 +6,17 @@ What is new in each version. The numbers follow [Semantic Versioning](https://se
 - **MINOR** (1.1.0): something new, and everything old still works
 - **PATCH** (1.0.1): only repairs
 
+## [1.2.0] - 2026-12-23
+
+One look for everything, and a calm screen.
+
+- **New eye:** made of layers, so it glides between its states: it looks around, blinks, smiles when your code is fine, and its three bars move with the voices
+- **One line instead of many cards:** each step of the work shows in one small label, such as "Opening mail.google.com"
+- **Subtitles:** with a voice, you read only the sentence that you hear right now
+- New app icon and menu bar icon in the same colours
+- While it waits, nothing moves, and it uses less of the processor than before
+- Repaired: raw names such as "semantic_action" were shown while Claude worked
+
 ## [1.1.0] - 2026-12-23
 
 Faster. It begins while you are still talking.
@@ -29,5 +40,6 @@ The first release.
 - **Repairs itself:** after lost internet, a lost microphone, or a crash of a helper
 - 185 tests
 
+[1.2.0]: https://github.com/Shrinkhal01/desk-mentor/releases/tag/v1.2.0
 [1.1.0]: https://github.com/Shrinkhal01/desk-mentor/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Shrinkhal01/desk-mentor/releases/tag/v1.0.0

@@ -31,6 +31,12 @@ def change_state(old_state, new_state):
         set_state(new_state)
 
 
+def step(text):
+    """What it does right now, such as "Opening Notes". The label under the eye shows it."""
+    print(f"  ... {text}", flush=True)
+    tell("step", text)
+
+
 def note(text):
     """A short message from the program, not from the AI."""
     print(f"\n  {text}", flush=True)
