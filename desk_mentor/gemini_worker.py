@@ -167,7 +167,7 @@ class GeminiWorker:
         name = call.get("name", "")
         details = call.get("arguments") or {}
         what = describe(name, details)
-        status.note(f"... {what}")
+        status.step(what)
         try:
             if name in NOTE_TOOLS:
                 message, picture = self._write_note(name, details), None
@@ -188,7 +188,7 @@ class GeminiWorker:
             print(f"      that did not work: {error}")
             return result_step(call, FAILED.format(error), self._look_again())
         self.actions_done += 1
-        self.done_now.append(what)
+        self.done_now.append(in_detail(name, details))
         return result_step(call, message, picture)
 
     def _write_note(self, name, details):
@@ -227,6 +227,12 @@ class GeminiWorker:
         if self.tools:
             self.tools.close()
             self.tools = None
+
+
+def in_detail(name, details):
+    """For the AI's own memory, such as "type_text: milk"."""
+    values = ", ".join(str(value) for value in details.values())
+    return f"{name}: {' '.join(values.split())[:60]}"
 
 
 def result_step(call, message, picture=None):

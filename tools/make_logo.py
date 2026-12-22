@@ -1,106 +1,104 @@
-"""Makes every logo file from one picture: assets/logo-source.png.
+"""Makes every logo file from the four pictures in assets/logo-source.
 
 Run it again only when the logo changes:   .venv/bin/python tools/make_logo.py
 
-The picture holds two eyes, an open one and a closed one. We cut them out, and we cut the open
-eye into parts. The app puts the parts together again, so the eye can move and blink.
+The pictures show the same eye at the same place, on a green background:
+    open.jpg    the normal eye             empty.jpg   without the pupil
+    closed.jpg  with the lid down          happy.jpg   with the lower lid up
+We remove the green and cut out layers. The app puts the layers on top of each other, so the
+eye can look around, blink and smile without a jump.
 """
 
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
-PARTS = ASSETS / "logo-parts"
+SOURCE = ASSETS / "logo-source"
+LAYERS = ASSETS / "logo-parts"
 
-# Places in the source picture: left, top, right, bottom.
-OPEN = (92, 126, 874, 754)
-CLOSED = (990, 170, 1716, 742)
-OPEN_EYE = (102, 263, 806, 694)      # only the eye, without the rays and the waves
-CLOSED_EYE = (1000, 293, 1662, 684)
-PUPIL = (293, 316, 623, 640)
-RAYS = (320, 126, 592, 259)
-WAVES = {"wave1": (730, 645), "wave2": (795, 644), "wave3": (850, 644)}  # a point inside each
-
-LIGHT_VIOLET = (160, 128, 255)  # the dark violet of the picture is hard to see on a dark bar
-TILE = (244, 240, 255)
-NEW_WIDTH = 480                 # the parts are shown at about 40 points, so this is enough
+PUPIL_MIDDLE = (512, 512)     # in the source pictures, which are 1024 pixels wide
+PUPIL_RADIUS = 161
+PUPIL_COLOUR = (38, 12, 30)
+EDGE = 7                      # cut away this much of the edge, because green light falls on it
+SHADOW_ROOM = 0.08            # logo.py needs the same number
+LAYER_WIDTH = 480             # the eye is shown at about 47 points, so this is enough
+AUBERGINE, DARK = (48, 10, 36), (30, 30, 30)
 
 
-def clean(picture):
-    """Remove the almost invisible dirt that image tools leave behind."""
-    pixels = np.array(picture.convert("RGBA"))
-    pixels[pixels[..., 3] < 24] = 0
+def load(name):
+    return Image.open(SOURCE / f"{name}.jpg").convert("RGB")
+
+
+def find_eye(picture):
+    """A mask that is white where the eye is, and black where the green background is."""
+    red, green, blue = np.asarray(picture, dtype=int).transpose(2, 0, 1)
+    is_eye = green - np.maximum(red, blue) < 40
+    is_eye[int(len(is_eye) * 0.85):] = False  # there is only background down there
+    mask = Image.fromarray((is_eye * 255).astype(np.uint8))
+    return mask.filter(ImageFilter.MinFilter(EDGE)).filter(ImageFilter.GaussianBlur(1))
+
+
+def without_green_light(picture):
+    pixels = np.asarray(picture).copy()
+    pixels[..., 1] = np.minimum(pixels[..., 1], np.maximum(pixels[..., 0], pixels[..., 2]))
     return Image.fromarray(pixels)
 
 
-def only(picture, box):
-    """Keep one part of the picture and make everything else transparent."""
-    result = Image.new("RGBA", picture.size)
-    result.paste(picture.crop(box), box[:2])
-    return result
+def smooth(mask, amount=5):
+    """Round off a rough edge."""
+    soft = mask.filter(ImageFilter.GaussianBlur(amount))
+    return soft.point(lambda value: 255 if value > 127 else 0)
 
 
-def piece_at(picture, point):
-    """Return the whole piece that this point belongs to, as a black and white mask."""
-    solid = picture.getchannel("A").point(lambda strength: 255 if strength else 0)
-    ImageDraw.floodfill(solid, point, 128)
-    return solid.point(lambda value: 255 if value == 128 else 0)
+def find_opening(empty):
+    """The white of the eye: everything bright that belongs to the middle."""
+    is_bright = np.asarray(empty).min(axis=2) > 120
+    mask = Image.fromarray((is_bright * 255).astype(np.uint8)).copy()
+    ImageDraw.floodfill(mask, PUPIL_MIDDLE, 128)
+    return smooth(mask.point(lambda value: 255 if value == 128 else 0))
 
 
-def without(picture, masks):
-    result = picture.copy()
-    for mask in masks:
-        result.paste((0, 0, 0, 0), (0, 0), mask)
-    return result
+def find_lower_lid(happy, open_eye):
+    """Where the smile is not the same as the normal eye."""
+    change = np.asarray(ImageChops.difference(happy, open_eye)).max(axis=2) > 24
+    change[:560] = False
+    change &= np.asarray(happy).min(axis=2) < 150  # the lid is never white
+    mask = Image.fromarray((change * 255).astype(np.uint8))
+    return smooth(mask.filter(ImageFilter.MaxFilter(15)).filter(ImageFilter.MinFilter(15)), 4)
 
 
-def paint(picture, color):
-    """The same shape in one colour."""
-    result = Image.new("RGBA", picture.size, color + (0,))
-    result.putalpha(picture.getchannel("A"))
-    return result
+def cut(picture, mask):
+    layer = picture.convert("RGBA")
+    layer.putalpha(mask)
+    return layer
 
 
-def round_mask(size, box):
-    big = Image.new("L", (size[0] * 2, size[1] * 2))  # twice as big, for a smooth edge
-    ImageDraw.Draw(big).ellipse([side * 2 for side in box], fill=255)
-    return big.resize(size)
+def round_mask(size, middle, radius):
+    big = Image.new("L", (size[0] * 4, size[1] * 4))
+    box = [(middle[0] - radius) * 4, (middle[1] - radius) * 4,
+           (middle[0] + radius) * 4, (middle[1] + radius) * 4]
+    ImageDraw.Draw(big).ellipse(box, fill=255)
+    return big.resize(size, Image.LANCZOS)
 
 
-def cut_pupil(eye):
-    """Return the pupil, and the eye with white where the pupil was."""
-    pupil = eye.copy()
-    pupil.putalpha(Image.fromarray(np.minimum(
-        np.array(eye.getchannel("A")), np.array(round_mask(eye.size, PUPIL)))))
-
-    left, top, right, bottom = PUPIL
-    pixels = np.array(eye).astype(float)
-    for y in range(top - 2, bottom + 2):
-        # Fill each line with a soft change from the colour on the left to the one on the right.
-        half = np.sqrt(max(0, 1 - ((y - (top + bottom) / 2) / ((bottom - top) / 2 + 3)) ** 2))
-        middle, reach = (left + right) / 2, half * (right - left) / 2 + 5
-        start, end = int(middle - reach), int(middle + reach)
-        mix = np.linspace(0, 1, end - start)[:, None]
-        pixels[y, start:end] = pixels[y, start - 1] * (1 - mix) + pixels[y, end] * mix
-    filled = Image.fromarray(pixels.astype(np.uint8))
-    soft = Image.composite(filled.filter(ImageFilter.GaussianBlur(5)), filled,
-                           round_mask(eye.size, (left - 2, top + 8, right + 2, bottom - 8)))
-    return pupil, soft
+def remove_bars(picture):
+    """The pupil without its three bars. The app draws them itself, so they can move."""
+    pixels = np.asarray(picture, dtype=int)
+    is_bar = pixels[..., 0] - pixels[..., 2] > 26
+    mask = Image.fromarray((is_bar * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(13))
+    return Image.composite(Image.new("RGB", picture.size, PUPIL_COLOUR), picture,
+                           mask.filter(ImageFilter.GaussianBlur(5)))
 
 
-def fit_closed_eye(source):
-    """Make the closed eye as big as the open one, at the same place, so it can blink."""
-    scale = (OPEN_EYE[2] - OPEN_EYE[0]) / (CLOSED_EYE[2] - CLOSED_EYE[0])
-    piece = source.crop(CLOSED)
-    piece = piece.resize((round(piece.width * scale), round(piece.height * scale)), Image.LANCZOS)
-    middle = lambda box: ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)  # noqa: E731
-    x = middle(OPEN_EYE)[0] - (middle(CLOSED_EYE)[0] - CLOSED[0]) * scale
-    y = middle(OPEN_EYE)[1] - (middle(CLOSED_EYE)[1] - CLOSED[1]) * scale
-    result = Image.new("RGBA", source.size)
-    result.paste(piece, (round(x), round(y)))
-    return result
+def make_shadow(shape):
+    """A soft black copy of the eye, with SHADOW_ROOM of free space on each side."""
+    room = round(shape.width * SHADOW_ROOM)
+    big = Image.new("L", (shape.width + 2 * room, shape.height + 2 * room))
+    big.paste(shape, (room, room))
+    big = big.filter(ImageFilter.GaussianBlur(room / 3)).point(lambda value: value * 0.45)
+    return cut(Image.new("RGB", big.size), big)
 
 
 def on_square(picture, size, part):
@@ -114,55 +112,60 @@ def on_square(picture, size, part):
     return square
 
 
-def make_app_icon(open_eye):
-    """The icon for Spotlight and the Dock: the logo on a light tile."""
+def make_app_icon(eye):
+    """The icon for Spotlight and the Dock: the eye on a dark tile in our own colours."""
     size, edge = 1024, 100
     mask = Image.new("L", (size * 2, size * 2))
     ImageDraw.Draw(mask).rounded_rectangle([edge * 2] * 2 + [(size - edge) * 2] * 2, 370, fill=255)
-    icon = Image.new("RGBA", (size, size), TILE + (0,))
-    icon.putalpha(mask.resize((size, size)))
-    icon.alpha_composite(on_square(open_eye, size, 0.64))
+    change = np.linspace(0, 1, size)[:, None, None]
+    colours = np.array(AUBERGINE) * (1 - change) + np.array(DARK) * change
+    tile = Image.fromarray(np.broadcast_to(colours, (size, size, 3)).astype(np.uint8))
+    icon = cut(tile, mask.resize((size, size), Image.LANCZOS))
+    icon.alpha_composite(on_square(eye, size, 0.62))
     return icon
 
 
-def make_menu_icon(eye_and_rays):
-    """One colour for the Mac's menu bar. The dark parts stay and the white parts go."""
-    pixels = np.array(eye_and_rays).astype(float)
-    brightness = pixels[..., :3].mean(axis=2)
-    dark = np.clip((190 - brightness) / 60, 0, 1)
-    pixels[..., 3] *= dark
-    pixels[..., :3] = 0
-    icon = Image.fromarray(pixels.astype(np.uint8))
-    icon = icon.crop(icon.getbbox())
-    return icon.resize((round(icon.width * 44 / icon.height), 44), Image.LANCZOS)
+def make_menu_icon(eye, opening):
+    """One colour for the Mac's menu bar: the ring of the eye and the pupil with three gaps."""
+    icon = ImageChops.subtract(eye, opening)
+    pupil = round_mask(eye.size, PUPIL_MIDDLE, 140)
+    draw = ImageDraw.Draw(pupil)
+    for x, half in ((-62, 42), (0, 84), (62, 42)):
+        middle = PUPIL_MIDDLE[0] + x
+        draw.rounded_rectangle([middle - 18, 512 - half, middle + 18, 512 + half], 18, fill=0)
+    shape = ImageChops.lighter(icon, pupil)
+    result = cut(Image.new("RGB", shape.size), shape).crop(shape.getbbox())
+    return result.resize((round(result.width * 32 / result.height), 32), Image.LANCZOS)
 
 
 def main():
-    PARTS.mkdir(parents=True, exist_ok=True)
-    source = clean(Image.open(ASSETS / "logo-source.png"))
-    open_eye = only(source, OPEN)
-    closed_eye = fit_closed_eye(source)
+    LAYERS.mkdir(parents=True, exist_ok=True)
+    open_eye, empty, closed, happy = (load(name) for name in ("open", "empty", "closed", "happy"))
+    eye = find_eye(empty)
+    opening = find_opening(empty)
+    lower_lid = ImageChops.multiply(find_lower_lid(happy, open_eye), eye)
+    soft = ImageFilter.GaussianBlur(1.2)
 
-    waves = {name: piece_at(open_eye, point) for name, point in WAVES.items()}
-    eye_and_rays = without(open_eye, waves.values())
-    pupil, eye = cut_pupil(only(eye_and_rays, OPEN_EYE))
-    parts = {"eye": eye, "pupil": pupil, "rays": paint(only(open_eye, RAYS), LIGHT_VIOLET)}
-    for name, mask in waves.items():
-        wave = Image.composite(open_eye, Image.new("RGBA", open_eye.size), mask)
-        parts[name] = paint(wave, LIGHT_VIOLET)
-    parts["closed"] = closed_eye
-    for name, part in parts.items():
-        part = part.crop(OPEN)
-        height = round(part.height * NEW_WIDTH / part.width)
-        part.resize((NEW_WIDTH, height), Image.LANCZOS).save(PARTS / f"{name}.png")
+    layers = {
+        "body": cut(without_green_light(empty), eye),
+        "opening": cut(empty, opening.filter(soft)),
+        "pupil": cut(remove_bars(open_eye), round_mask(eye.size, PUPIL_MIDDLE, PUPIL_RADIUS - 1)),
+        "lid": cut(without_green_light(closed), opening.filter(ImageFilter.MaxFilter(5)).filter(soft)),
+        "smile": cut(without_green_light(happy), lower_lid.filter(soft)),
+    }
+    box = eye.getbbox()
+    size = LAYER_WIDTH, round((box[3] - box[1]) * LAYER_WIDTH / (box[2] - box[0]))
+    for name, layer in layers.items():
+        layer.crop(box).resize(size, Image.LANCZOS).save(LAYERS / f"{name}.png", optimize=True)
+    make_shadow(eye.crop(box).resize(size, Image.LANCZOS)).save(LAYERS / "shadow.png")
+    print("shape of the eye:", size)
 
-    on_square(open_eye, 1024, 0.94).save(ASSETS / "logo-open.png")
-    on_square(source.crop(CLOSED), 1024, 0.94).save(ASSETS / "logo-closed.png")
-    icon = make_app_icon(open_eye)
+    whole = cut(without_green_light(open_eye), eye)
+    icon = make_app_icon(whole)
     icon.save(ASSETS / "desk-mentor.icns")
     icon.resize((512, 512), Image.LANCZOS).save(ASSETS / "app-icon.png")
-    icon.resize((256, 256), Image.LANCZOS).save(ASSETS / "logo.png")
-    make_menu_icon(eye_and_rays).save(ASSETS / "menu-bar.png")
+    on_square(whole, 512, 0.98).save(ASSETS / "logo.png", optimize=True)
+    make_menu_icon(eye, opening).save(ASSETS / "menu-bar.png")
 
 
 if __name__ == "__main__":

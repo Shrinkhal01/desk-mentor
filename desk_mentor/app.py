@@ -30,6 +30,7 @@ LOCK_FILE = RUN_FOLDER / "lock"
 SHOW_FILE = RUN_FOLDER / "show"              # a second start asks the first one to show itself
 SECONDS_TO_STOP = 6
 DOING_SECONDS = 3
+KEEP_SUBTITLE_SECONDS = 2.5  # you have already heard it
 
 
 class Messages(QObject):
@@ -52,6 +53,7 @@ class App:
         self.after_stop = "quit"  # or "settings", when you want to choose again
         self.reply = []       # the sentences of the answer that is coming in
         self.code = []
+        self.heard = ""       # the sentence that you hear right now
 
         self.places = []
         self.forget_old_places = QTimer(singleShot=True)
@@ -258,10 +260,11 @@ class App:
             self.show_panel()
         elif name in ("Pause", "Go on"):
             self.change_pause()
-        elif name == "Skip":
-            self.send("")
         elif name == STOP_SIGN:
-            self.stop_this_answer()
+            if self.companion.state == "speaking":
+                self.send("")  # the answer is ready, so only the voice must stop
+            else:
+                self.stop_this_answer()
         elif name == "Try again":
             self.start(self.choices)
         elif name == "Use Claude":
@@ -282,6 +285,8 @@ class App:
                 mac.let_clicks_through(window, text == "working")
         elif kind == "doing":  # it began while you are still talking
             self.companion.say(text, seconds=DOING_SECONDS)
+        elif kind == "step":
+            self.companion.set_step(text)
         elif kind == "level":
             self.companion.eye.set_level(float(text))
         elif kind == "asking":
@@ -294,9 +299,13 @@ class App:
             self.panel.add("You", text)
             self.companion.clear()  # the old answer is finished
         elif kind == "mentor_starts":
-            self.reply, self.code = [], []
+            self.reply, self.code, self.heard = [], [], ""
         elif kind == "mentor":
             self.reply.append(text)
+            if not self.choices.it_speaks:
+                self.show_reply()
+        elif kind == "saying":  # like the subtitles of a film: only what you hear now
+            self.heard = text
             self.show_reply()
         elif kind == "code":
             self.code.append(text)
@@ -306,7 +315,7 @@ class App:
             for line in self.code:
                 self.panel.add("Code", line)
             must_read = self.code or not self.choices.it_speaks
-            self.show_reply(KEEP_LONGER_SECONDS if must_read else KEEP_TEXT_SECONDS)
+            self.show_reply(KEEP_LONGER_SECONDS if must_read else KEEP_SUBTITLE_SECONDS)
             self.panel.set_eyes_closed(bool(self.eyes) and not self.eyes.open)
         elif kind == "note":
             self.panel.add("Note", text)
@@ -317,7 +326,8 @@ class App:
             self.on_ended(text, ["Use Claude", "Close"])
 
     def show_reply(self, seconds=None):
-        self.companion.say(" ".join(self.reply), "\n".join(self.code), seconds)
+        words = self.heard if self.choices.it_speaks and self.heard else " ".join(self.reply)
+        self.companion.say(words, "\n".join(self.code), seconds)
 
     def make_room_for_the_card(self, is_open):
         """DeskDive's Confirm card opens at the top in the middle. We must not cover it."""

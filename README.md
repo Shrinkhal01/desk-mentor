@@ -1,8 +1,8 @@
-<img src="assets/logo.png" width="96" alt="desk-mentor logo: an eye with a sound wave in it">
+<img src="assets/logo.png" width="120" alt="desk-mentor logo: a glossy orange and violet eye with three sound bars in its pupil">
 
 # desk-mentor
 
-**Version 1.1.0** · [What is new](CHANGELOG.md) · [What comes next](docs/ROADMAP.md) · [How versions are made](docs/VERSIONS.md)
+**Version 1.2.0** · [What is new](CHANGELOG.md) · [What comes next](docs/ROADMAP.md) · [How versions are made](docs/VERSIONS.md)
 
 An AI helper for your Mac. Tell it what you want, by voice or text, and it **does the work**: it opens apps, clicks and types while you watch. It can also be your **live teacher**: it watches you code, stays quiet while you do well, and gives you a hint when you make a mistake.
 
@@ -35,13 +35,17 @@ macOS will ask to let your terminal use the **Microphone** and **Screen Recordin
 
 The app opens in the background, and you can close the Terminal window. You see only a small **eye** at the top in the middle. Words appear under it when there is something to say, and then they go away. After a few quiet seconds, the eye becomes dim.
 
+![The eye in every state](docs/look.png)
+
 | The eye | It means |
 |---|---|
-| open, blinks sometimes | it listens or watches |
-| grows a little | it hears you |
-| looks from side to side | it reads your screen or thinks |
-| sound waves light up | it speaks |
-| green rays | your code looks fine |
+| open and still, blinks sometimes | it listens or watches |
+| the bars follow your voice | it hears you |
+| looks up, with three dots | it thinks |
+| looks from side to side | it reads your screen or works |
+| a wave runs through the bars | it speaks |
+| smiles for a moment | your code looks fine |
+| yellow bars | there is a problem, and the text says what to do |
 | closed | paused: no microphone and no pictures |
 
 **To stop only this answer:** click the small square under the eye while it thinks. It listens again.
@@ -104,7 +108,7 @@ You: "I am solving binary search in Java."
 Mentor: "Look at line 3. Which cell can mid read in the last step?"
 ```
 
-- It looks after you **stop typing for 1.5 seconds**, and at most every 8 seconds. The rays of the eye turn **green** when it finds no mistake. A still screen costs nothing.
+- It looks after you **stop typing for 1.5 seconds**, and at most every 8 seconds. The eye **smiles** for a moment when it finds no mistake. A still screen costs nothing.
 - Ask for more: **"bigger hint"**, **"show me"**, **"is this right?"**, **"what is the complexity?"**
 - Hints appear next to the eye, so your code window does not hide them.
 - It does not help in exams, job tests or running contests.
@@ -158,7 +162,7 @@ You can say more in the same sentence: "Open Notes **and write milk, eggs and ri
 | Teacher | `watcher.py` | Sees when your screen changes, and asks the brain to check it |
 | **V**oice | `voice.py`, `kokoro_voice.py` | Shows the reply and reads it aloud |
 | Fast answers | `live_reply.py` | Cuts the answer into sentences while the AI still writes |
-| Window | `app.py`, `window.py`, `logo.py`, `mac.py` | The logo, the bar and the background work |
+| Window | `app.py`, `window.py`, `logo.py`, `mac.py` | The eye, its label and the background work |
 | News | `status.py` | Tells the window what is happening |
 | Sound | `audio.py` | Finds microphones and speakers again after you unplug something |
 | Reading code | `speakable.py` | Turns `i <= n` into "i less than or equal to n" |
@@ -227,7 +231,7 @@ The tests use pretend services, so they need no keys and no microphone.
 
 ## Change the logo
 
-Replace `assets/logo-source.png`, then run `.venv/bin/python tools/make_logo.py`. It makes the app icon, the menu bar icon and the moving parts.
+Replace the four pictures in `assets/logo-source`, then run `.venv/bin/python tools/make_logo.py`. They must show the same eye at the same place on a green background: open, empty, closed and happy. It makes the app icon, the menu bar icon and the moving layers.
 
 ## License
 

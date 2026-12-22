@@ -193,3 +193,19 @@ I timed OpenAI's Skydive in its launch video, picture by picture. It opens an ap
 | The AI could click on our own eye at the top | Clicks pass through while it works | Our window must never be in the way |
 
 **Not tested yet:** all times on the real Mac with the real Gemini, and how well "begins while you talk" works with Shrinkhal's voice.
+
+## Phase 10: version 1.2, one calm look
+
+Shrinkhal drew a new eye in four pictures, and wanted no "funky stuff on the screen". His log of a real Gmail task showed where the restlessness came from.
+
+| Found | Fixed by | New rule |
+|---|---|---|
+| A new card for each step of the work, up to 12 in one task | One label that only changes its words, and never becomes smaller | Change words, not windows |
+| "semantic_action" was shown to the user | Every step has simple words. A test checks it | Never show names from the code |
+| The text was one sentence ahead of the voice | The words come when their sound starts | Show and say the same thing |
+| The eye jumped from picture to picture, 12 times a second, also when nothing happened | Layers that glide, 30 times a second, and nothing at all while it waits | Move only for a reason |
+| The rays and waves were too thin to see at the real size | One bold shape with three thick bars | Judge a logo at the size at which it is used |
+
+Processor use of the eye: 0.6% of one core while it waits, about 1% while it moves. 221 tests pass.
+
+**Not tested yet:** how it looks on the real Mac, with the notch and the real fonts.

@@ -10,6 +10,7 @@ import json
 import subprocess
 import threading
 import time
+from urllib.parse import urlsplit
 
 import numpy as np
 from PIL import Image
@@ -28,6 +29,9 @@ SMALL_SIZE = (96, 60)
 LONGEST_WAIT_SECONDS = 10
 STALE = "Stale observation"
 NOTE_TOOLS = ("write_note", "change_note")
+SIMPLE_WORDS = {"look": "Looking at the screen", "click": "Clicking", "double_click": "Clicking",
+                "right_click": "Opening a menu", "type_text": "Typing", "scroll": "Scrolling",
+                "drag": "Dragging", "wait": "Waiting"}
 MOUSE_TOOLS = ("click", "double_click", "right_click", "scroll")
 
 
@@ -138,12 +142,20 @@ def to_deskdive(name, details):
 
 def describe(name, details):
     """Say in a few words what is happening now."""
-    if name == "look":
-        return "looking at the screen"
     if name in NOTE_TOOLS:
-        return f"writing the note: {details.get('title', '')}"
-    values = ", ".join(str(value) for value in details.values())
-    return f"{name.replace('_', ' ')}: {' '.join(values.split())[:60]}"
+        return f"Writing the note {details.get('title', '')}"
+    if name == "open_app":
+        return f"Opening {details.get('app', 'an app')}"
+    if name == "open_website":
+        return f"Opening {short_address(details.get('address', ''))}"
+    if name == "press_keys":
+        return f"Pressing {'+'.join(str(key) for key in details.get('keys') or [])}"
+    return SIMPLE_WORDS.get(name, "Working")
+
+
+def short_address(address):
+    """https://www.youtube.com/results?q=x -> youtube.com"""
+    return urlsplit(str(address)).netloc.removeprefix("www.") or "a page"
 
 
 def make_small(data):
