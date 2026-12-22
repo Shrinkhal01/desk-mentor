@@ -1,0 +1,5 @@
+# DeskDive asks you only before risky actions.
+version = 1
+
+[control]
+execution_mode = "standard"

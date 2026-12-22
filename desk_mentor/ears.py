@@ -1,8 +1,13 @@
-"""EARS: records you until you stop talking, then turns the sound into text."""
+"""EARS: records you until you stop talking, then turns the sound into text.
+
+You can also type while it listens. That is useful when the microphone fails.
+"""
 
 import base64
 import io
 import queue
+import select
+import sys
 import wave
 
 import numpy as np
@@ -15,14 +20,15 @@ BLOCK_SECONDS = 0.05
 BLOCK_SIZE = int(SAMPLE_RATE * BLOCK_SECONDS)
 
 NOISE_CHECK_SECONDS = 0.5     # listen to the room first
-QUIETEST_SPEECH = 250         # loudness below this is never speech
+QUIETEST_SPEECH = 120         # loudness below this is never speech
 SPEECH_IS_LOUDER_BY = 3       # speech must be 3 times louder than the room
 HIGHEST_LIMIT = 1500          # normal speech always passes, even in a noisy room
 MINIMUM_SPEECH_SECONDS = 0.3  # shorter sounds are clicks and coughs
 KEEP_BEFORE_SECONDS = 0.4     # so the first word is not cut off
 LONGEST_SPEECH_SECONDS = 60
 DEAD_MIC_SECONDS = 8          # a working mic is never at exactly zero for this long
-HINT_SECONDS = 20             # if you say nothing for this long, show which mic is used
+HINT_SECONDS = 10             # if it hears nothing for this long, it shows some help
+BAR_LENGTH = 20
 
 NOTHING = "[nothing]"
 WRITE_WORDS = (
@@ -125,29 +131,77 @@ def make_wav(samples):
     return file.getvalue()
 
 
+def find_microphone(wanted):
+    """Return the number of the first mic with this name, or None for the Mac's default."""
+    if not wanted:
+        return None
+    import sounddevice
+    for number, device in enumerate(sounddevice.query_devices()):
+        if device["max_input_channels"] > 0 and wanted.lower() in device["name"].lower():
+            return number
+    print(f"  (No microphone is called {wanted}, so I am using the default one.)")
+    return None
+
+
+def read_typed_line():
+    """Return a line you typed, or None if you typed nothing. It never waits."""
+    if not sys.stdin.isatty():
+        return None
+    ready, _, _ = select.select([sys.stdin], [], [], 0)
+    if not ready:
+        return None
+    return sys.stdin.readline().strip()
+
+
+def draw_bar(level, limit):
+    """The bar is half full exactly at the limit. More than half full means speech."""
+    filled = min(BAR_LENGTH, int(level / limit * BAR_LENGTH / 2))
+    word = "I hear you" if level > limit else "listening "
+    return f"  {word} [{'#' * filled}{'.' * (BAR_LENGTH - filled)}]"
+
+
+def show_bar(level, limit):
+    if sys.stdout.isatty():
+        print(f"\r{draw_bar(level, limit)}", end="", flush=True)
+
+
 class Ears:
     def __init__(self, gemini, settings):
         self.gemini = gemini
         self.model = settings["gemini_model"]
         self.catcher = SpeechCatcher(settings["silence_seconds"])
-        self.microphone = settings["microphone"] or None
+        self.microphone = find_microphone(settings["microphone"])
 
     def microphone_name(self):
         import sounddevice
         try:
             return sounddevice.query_devices(self.microphone, "input")["name"]
         except (ValueError, sounddevice.PortAudioError):
-            raise MentorError(
-                "I cannot find that microphone. Check System Settings, Sound, Input, "
-                "and the microphone line in settings.toml"
-            )
+            raise MentorError("I cannot find a microphone. Check System Settings, Sound, Input.")
 
     def listen(self):
-        """Wait for you to speak, and return your words."""
+        """Wait until you speak or type, and return your words."""
         while True:
-            words = self.write_down(self.record())
+            self.catcher.forget_sound()
+            result = self._run_microphone(self._hear_or_read)
+            if isinstance(result, str):
+                return result
+
+            print("\n  I heard you. Writing down your words...")
+            words = self.write_down(result)
             if words:
                 return words
+            print("  I could not understand that. Please say it again.")
+
+    def _hear_or_read(self, block):
+        """Return typed words, or a finished recording, or None to keep listening."""
+        typed = read_typed_line()
+        if typed:
+            return typed
+        recording = self.catcher.add(block)
+        if self.catcher.limit:
+            show_bar(loudness(block), self.catcher.limit)
+        return recording
 
     def learn_the_room(self):
         """Measure the room noise once, while you are quiet."""
@@ -185,8 +239,9 @@ class Ears:
                         mic_is_alive = True
                     if not mic_is_alive and blocks_heard > blocks_in(DEAD_MIC_SECONDS):
                         raise MentorError(DEAD_MIC_HELP)
-                    if blocks_heard == blocks_in(HINT_SECONDS):
-                        print(f"  (I heard no speech yet. Microphone: {self.microphone_name()})")
+                    if blocks_heard == blocks_in(HINT_SECONDS) and not self.catcher.recording:
+                        print(f"\n  I hear no speech from {self.microphone_name()}.")
+                        print("  Speak closer to the Mac, or type your words and press Enter.")
 
                     result = use_block(block)
                     if result is not None:

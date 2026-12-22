@@ -60,7 +60,7 @@ def test_gives_up_politely_without_internet(monkeypatch):
 
 def test_a_busy_model_is_replaced_by_the_backup(monkeypatch):
     calls = prepare(monkeypatch, [Reply(503, None)] * 3 + [GOOD])
-    assert read_text(Gemini("key", "backup").ask("main", [])) == "hi"
+    assert read_text(Gemini("key", ["backup"]).ask("main", [])) == "hi"
     assert [call["model"] for call in calls] == ["main"] * 3 + ["backup"]
 
 
@@ -68,7 +68,7 @@ def test_a_busy_model_rests_for_five_minutes(monkeypatch):
     clock = [1000]
     calls = prepare(monkeypatch, [Reply(503, None)] * 3 + [GOOD, GOOD, GOOD])
     monkeypatch.setattr(gemini_file.time, "time", lambda: clock[0])
-    gemini = Gemini("key", "backup")
+    gemini = Gemini("key", ["backup"])
     gemini.ask("main", [])
     gemini.ask("main", [])
     clock[0] += 301
@@ -76,10 +76,17 @@ def test_a_busy_model_rests_for_five_minutes(monkeypatch):
     assert [call["model"] for call in calls][3:] == ["backup", "backup", "main"]
 
 
+@pytest.mark.parametrize("status", [404, 429])
+def test_a_model_that_is_unknown_or_used_up_is_replaced_at_once(monkeypatch, status):
+    calls = prepare(monkeypatch, [Reply(status, None), Reply(status, None), GOOD])
+    Gemini("key", ["second", "third"]).ask("main", [])
+    assert [call["model"] for call in calls] == ["main", "second", "third"]
+
+
 def test_the_backup_is_not_used_for_voice(monkeypatch):
     calls = prepare(monkeypatch, [Reply(503, None)] * 3)
     with pytest.raises(MentorError, match="busy"):
-        Gemini("key", "backup").ask("voice", [], response_format={"type": "audio"})
+        Gemini("key", ["backup"]).ask("voice", [], response_format={"type": "audio"})
     assert len(calls) == 3
 
 

@@ -21,6 +21,11 @@ def load_guide():
     return (PROJECT_FOLDER / "guide.md").read_text(encoding="utf-8")
 
 
+def load_hands_guide():
+    """The rules for doing the work on the Mac."""
+    return (PROJECT_FOLDER / "hands.md").read_text(encoding="utf-8")
+
+
 def find_gemini_key():
     """Look in the environment first, then in the Mac's Keychain."""
     key = os.environ.get("GEMINI_API_KEY", "").strip()

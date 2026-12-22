@@ -3,7 +3,7 @@ import pytest
 from desk_mentor.errors import MentorError
 from desk_mentor.eyes import shrink
 from desk_mentor.session import Session
-from desk_mentor.voice import Voice, split_reply
+from desk_mentor.voice import Voice, split_reply, wait_or_skip
 from tests.fakes import FakeGemini
 
 
@@ -55,6 +55,12 @@ def test_closed_eyes_send_no_picture():
     assert [picture for _, picture in brain.seen] == [None, "PICTURE"]
 
 
+def test_q_ends_the_session():
+    brain = Brain()
+    run(["q"], brain)
+    assert brain.seen == []
+
+
 def test_goodbye_inside_a_sentence_does_not_end_it():
     brain = Brain()
     run(["how do I say goodbye in French", "goodbye"], brain)
@@ -79,6 +85,23 @@ def test_voice_falls_back_to_the_mac_voice(monkeypatch):
     voice.say("one")
     voice.say("two")
     assert said == ["one", "two"]
+
+
+def test_words_typed_while_it_speaks_are_used_next():
+    class Speaker:
+        def say(self, speech):
+            return "q" if speech.startswith("Click New") else ""
+
+    brain = Brain()
+    lines = iter(["help me"])
+    Session(lambda: next(lines), Eyes(), brain, Speaker()).run()
+    assert len(brain.seen) == 1
+
+
+def test_enter_skips_the_speech(monkeypatch):
+    typed = [None, None, "stop talking"]
+    monkeypatch.setattr("desk_mentor.voice.read_typed_line", lambda: typed.pop(0))
+    assert wait_or_skip(lambda: True) == "stop talking"
 
 
 def test_screenshot_is_made_smaller(tmp_path):

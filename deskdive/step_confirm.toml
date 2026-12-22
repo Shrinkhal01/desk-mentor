@@ -1,0 +1,5 @@
+# DeskDive asks you before every action.
+version = 1
+
+[control]
+execution_mode = "step_confirm"

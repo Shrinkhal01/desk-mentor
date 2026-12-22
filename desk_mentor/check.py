@@ -6,8 +6,15 @@ from .errors import MentorError
 from .eyes import Eyes
 from .gemini import Gemini
 from .gemini_brain import GeminiBrain
-from .settings import find_gemini_key, load_guide
+from .gemini_worker import GeminiWorker
+from .hands import Hands
+from .settings import find_gemini_key, load_guide, load_hands_guide
 from .voice import Voice
+
+HANDS_QUESTION = (
+    "This is a test. Do not click or type. Use your tool to take one new picture of the screen. "
+    "If that works, answer SEEN: and the name of the app in front. "
+    "If not, answer FAILED: and the exact error.")
 
 
 def run_check(settings):
@@ -45,6 +52,25 @@ def run_check(settings):
     test("BRAIN Claude", lambda: ask(ClaudeBrain(
         brain_settings["claude_model"], load_guide(), brain_settings["claude_billing"])))
 
+    def test_hands(make_brain):
+        """Let the AI look at the screen by itself. It must not click."""
+        hands = Hands(settings["hands"])
+        brain = make_brain(hands)
+        try:
+            hands.start()
+            hands.ready()
+            answer = brain.think(HANDS_QUESTION, None)
+            if not answer.startswith("SEEN"):
+                raise MentorError(answer)
+            return answer
+        finally:
+            brain.close()
+            hands.close()
+
+    test("HANDS Claude (looks only, no clicks)", lambda: test_hands(
+        lambda hands: ClaudeBrain(brain_settings["claude_model"], load_hands_guide(),
+                                  brain_settings["claude_billing"], hands)))
+
     keys = []
 
     def test_key():
@@ -52,9 +78,13 @@ def run_check(settings):
         return "found your Gemini key"
 
     if test("GEMINI KEY", test_key):
-        gemini = Gemini(keys[0], settings["gemini"]["backup_model"])
+        gemini = Gemini(keys[0], settings["gemini"]["backup_models"])
         test("BRAIN Gemini", lambda: ask(
             GeminiBrain(gemini, brain_settings["gemini_model"], load_guide())))
+
+        test("HANDS Gemini (looks only, no clicks)", lambda: test_hands(
+            lambda hands: GeminiWorker(gemini, brain_settings["gemini_model"],
+                                       load_hands_guide(), hands)))
 
         voice = Voice(gemini, settings["voice"])
 

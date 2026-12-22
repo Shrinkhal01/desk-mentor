@@ -12,20 +12,28 @@ import tempfile
 import threading
 
 from .errors import MentorError
+from .hands import describe_tool
 
 TIMEOUT_SECONDS = 120
+HANDS_TIMEOUT_SECONDS = 600  # real work takes longer than one answer
 TURNS_TO_RETELL = 10
+HANDS_NOTES = """
+YOUR TOOLS
+- Call desktop_observe before you act, and again after each action. Use the newest picture for positions.
+- Open apps and websites with desktop_act and semantic_action: launch_app or open_url.
+"""
 
 
 class ClaudeBrain:
     name = "Claude"
 
-    def __init__(self, model, guide, billing="plan"):
+    def __init__(self, model, guide, billing="plan", hands=None):
         if not shutil.which("claude"):
             raise MentorError("Claude Code is not installed, or not on your PATH.")
         self.model = model
-        self.guide = guide
+        self.guide = guide + HANDS_NOTES if hands else guide
         self.billing = billing
+        self.hands = hands
         self.process = None
         self.conversation = []  # used only if Claude stops and must start again
 
@@ -62,12 +70,15 @@ class ClaudeBrain:
             "--output-format", "stream-json", "--verbose",
             "--model", self.model,
             "--system-prompt", self.guide,
-            "--tools", "",               # Claude can only talk. It cannot touch files.
-            "--strict-mcp-config",       # no connectors
+            "--tools", "",               # Claude has no tools for files or commands
+            "--strict-mcp-config",       # no connectors, except the hands below
             "--setting-sources", "",     # no personal hooks or plugins
             "--disable-slash-commands",
             "--no-session-persistence",  # do not save screenshots in Claude's history
         ]
+        if self.hands:
+            command += self.hands.claude_options()
+
         environment = dict(os.environ)
         if self.billing == "plan":
             # With this key set, Claude Code would bill the API and not your plan.
@@ -91,12 +102,15 @@ class ClaudeBrain:
 
     def _ask(self, content):
         message = {"type": "user", "message": {"role": "user", "content": content}}
-        alarm = threading.Timer(TIMEOUT_SECONDS, self.process.kill)
+        seconds = HANDS_TIMEOUT_SECONDS if self.hands else TIMEOUT_SECONDS
+        alarm = threading.Timer(seconds, self.process.kill)
         alarm.start()
         try:
             self.process.stdin.write(json.dumps(message) + "\n")
             self.process.stdin.flush()
             for line in self.process.stdout:
+                for doing in read_progress(line):
+                    print(f"  ... {doing}")
                 result = read_result(line)
                 if result is not None:
                     return result
@@ -112,13 +126,33 @@ class ClaudeBrain:
         raise MentorError("Claude stopped before answering. Please ask again.")
 
 
-def read_result(line):
-    """Return Claude's answer if this line holds it. Return None for other lines."""
+def read_event(line):
+    """Turn one line into a dictionary. A line that is not JSON gives an empty one."""
     try:
         event = json.loads(line)
     except ValueError:
-        return None
-    if not isinstance(event, dict) or event.get("type") != "result":
+        return {}
+    return event if isinstance(event, dict) else {}
+
+
+def read_progress(line):
+    """Return what Claude is doing with its hands, if this line tells it."""
+    event = read_event(line)
+    if event.get("type") != "assistant":
+        return []
+    doing = []
+    for part in event["message"]["content"]:
+        if part.get("type") == "tool_use":
+            text = describe_tool(part.get("name", ""), part.get("input") or {})
+            if text:
+                doing.append(text)
+    return doing
+
+
+def read_result(line):
+    """Return Claude's answer if this line holds it. Return None for other lines."""
+    event = read_event(line)
+    if event.get("type") != "result":
         return None
 
     text = (event.get("result") or "").strip()

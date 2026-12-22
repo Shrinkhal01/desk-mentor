@@ -2,10 +2,11 @@
 # Never put API keys in this file. It goes to GitHub.
 
 [gemini]
-backup_model = "gemini-3.1-flash-lite"   # used when the main model is busy. Empty = no backup
+# Used in this order when the main model is busy or its limit is used up. [] = no backup
+backup_models = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"]
 
 [ears]
-microphone = ""              # empty = the Mac's default mic. Or part of a name, like "MacBook Air"
+microphone = "MacBook"       # part of the mic's name. Empty = the Mac's default mic
 silence_seconds = 1.2        # how long you must be quiet before it answers
 gemini_model = "gemini-3.8-flash"
 
@@ -16,6 +17,9 @@ max_side = 1600              # screenshot size in pixels. Bigger = clearer text,
 gemini_model = "gemini-3.8-flash"
 claude_model = "sonnet"
 claude_billing = "plan"      # "plan" = your Claude Code login. "api" = your ANTHROPIC_API_KEY
+
+[hands]
+ask_before = "risky"         # "risky" = asks before risky actions. "everything" = before every action
 
 [voice]
 engine = "gemini"            # "gemini" = natural voice. "mac" = built-in voice, free and faster

@@ -10,9 +10,16 @@ from .errors import MentorError
 from .eyes import Eyes
 from .gemini import Gemini
 from .gemini_brain import GeminiBrain
+from .gemini_worker import GeminiWorker
+from .hands import Hands
 from .session import Session
-from .settings import find_gemini_key, load_guide, load_settings, save_gemini_key
+from .settings import (find_gemini_key, load_guide, load_hands_guide, load_settings,
+                       save_gemini_key)
 from .voice import Voice
+
+
+DO_THE_WORK = "Do the work for me on this Mac"
+GUIDE_ONLY = "Only guide me. I do every click"
 
 
 def choose(question, choices):
@@ -27,11 +34,19 @@ def choose(question, choices):
         print("Please type one of the numbers.")
 
 
-def make_brain(name, gemini, settings):
-    guide = load_guide()
-    if name == "Claude":
-        return ClaudeBrain(settings["claude_model"], guide, settings["claude_billing"])
-    return GeminiBrain(gemini, settings["gemini_model"], guide)
+def make_brain(name, gemini, settings, hands):
+    guide = load_hands_guide() if hands else load_guide()
+    if name == "Gemini" and hands:
+        return GeminiWorker(gemini, settings["gemini_model"], guide, hands)
+    if name == "Gemini":
+        return GeminiBrain(gemini, settings["gemini_model"], guide)
+    return ClaudeBrain(settings["claude_model"], guide, settings["claude_billing"], hands)
+
+
+def wants_hands(options):
+    if options.do:
+        return options.do == "work"
+    return choose("What should I do?", [DO_THE_WORK, GUIDE_ONLY]) == DO_THE_WORK
 
 
 def type_words():
@@ -44,6 +59,7 @@ def read_options():
     parser.add_argument("--check", action="store_true", help="test every part")
     parser.add_argument("--brain", choices=["gemini", "claude"], help="skip the first question")
     parser.add_argument("--talk", choices=["voice", "text"], help="skip the second question")
+    parser.add_argument("--do", choices=["guide", "work"], help="skip the third question")
     return parser.parse_args()
 
 
@@ -52,12 +68,15 @@ def start_session(options, settings):
                                           ["Gemini", "Claude"])).capitalize()
     talk = (options.talk or choose("How do you want to talk?", ["Voice", "Text"])).lower()
 
+    use_hands = wants_hands(options)
+
     # Claude with text needs no Gemini at all. Everything else does.
     gemini = None
     if brain_name == "Gemini" or talk == "voice":
-        gemini = Gemini(find_gemini_key(), settings["gemini"]["backup_model"])
+        gemini = Gemini(find_gemini_key(), settings["gemini"]["backup_models"])
 
-    brain = make_brain(brain_name, gemini, settings["brain"])
+    hands = Hands(settings["hands"]) if use_hands else None
+    brain = make_brain(brain_name, gemini, settings["brain"], hands)
     eyes = Eyes(settings["eyes"])
 
     if talk == "voice":
@@ -67,7 +86,7 @@ def start_session(options, settings):
         ears.learn_the_room()
 
         def get_words():
-            print("\n  listening...")
+            print("\n  Your turn. Speak, or type and press Enter.")
             return ears.listen()
 
         voice = Voice(gemini, settings["voice"])
@@ -76,13 +95,21 @@ def start_session(options, settings):
         voice = None
 
     print(f"Brain: {brain.name}")
-    print("Each time you speak, a picture of your main screen is sent to the AI.")
-    print('Say "close your eyes" to stop that. Say "goodbye" or press Ctrl + C to finish.')
+    if hands:
+        print("Hands: ON. I can click and type on this Mac.")
+        print("While I work, pictures of your screen are sent to the AI.")
+    else:
+        print("Each time you speak, a picture of your main screen is sent to the AI.")
+    print('Say "close your eyes" to stop that. Say "goodbye", or type q, to finish.')
 
     try:
-        Session(get_words, eyes, brain, voice).run()
+        if hands:
+            hands.start()
+        Session(get_words, eyes, brain, voice, hands).run()
     finally:
         brain.close()
+        if hands:
+            hands.close()
         if gemini:
             print(f"\nGemini tokens used in this session: {gemini.tokens_used}")
 

@@ -3,7 +3,9 @@ import wave
 
 import numpy as np
 
-from desk_mentor.ears import BLOCK_SIZE, SAMPLE_RATE, Ears, SpeechCatcher, blocks_in, make_wav
+import desk_mentor.ears as ears_file
+from desk_mentor.ears import (BLOCK_SIZE, SAMPLE_RATE, Ears, SpeechCatcher, blocks_in, draw_bar,
+                              make_wav)
 from tests.fakes import FakeGemini, spoken
 
 SETTINGS = {"gemini_model": "m", "silence_seconds": 1.0, "microphone": ""}
@@ -52,6 +54,31 @@ def test_noise_that_never_stops_makes_it_learn_the_room_again():
     feed(catcher, sound(1, 20) + sound(61, 400))
     assert catcher.limit is None or catcher.limit > 1000
     assert feed(catcher, sound(10, 400)) == []
+
+
+def test_a_quiet_voice_is_heard():
+    assert len(feed(SpeechCatcher(1.0), sound(1, 20) + sound(1, 180) + sound(1.5, 20))) == 1
+
+
+def test_the_bar_passes_half_only_for_speech():
+    assert draw_bar(99, 100).count("#") < 10
+    assert "I hear you" in draw_bar(150, 100) and draw_bar(150, 100).count("#") > 10
+    assert draw_bar(99999, 100).count("#") == 20
+
+
+def test_typed_words_are_used_while_listening(monkeypatch):
+    ears = Ears(FakeGemini([]), SETTINGS)
+    typed = ["", "", "q"]
+    monkeypatch.setattr(ears_file, "read_typed_line", lambda: typed.pop(0))
+
+    def fake_microphone(use_block):
+        while True:
+            result = use_block(np.zeros(BLOCK_SIZE, dtype=np.int16))
+            if result is not None:
+                return result
+
+    monkeypatch.setattr(ears, "_run_microphone", fake_microphone)
+    assert ears.listen() == "q"
 
 
 def test_wav_is_correct():
