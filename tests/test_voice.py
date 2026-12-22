@@ -141,6 +141,17 @@ def test_download_unpacks_only_what_it_needs(monkeypatch, tmp_path):
 
     monkeypatch.setattr(kokoro_voice, "CHECKSUM", hashlib.sha256(package).hexdigest())
     kokoro_voice.download()
-    words = (tmp_path / "models" / "kokoro" / "words.txt").read_text(encoding="utf-8")
-    assert "stacks s t ˈ æ k s" in words and "boxes b ˈ ɑ k s ᵻ z" in words and "deque d ˈ ɛ k" in words
+    words = kokoro_voice.Words(kokoro_voice.FOLDER / "words.db")
+    assert words.sounds("stacks") == "stˈæks" and words.sounds("Boxes") == "bˈɑksᵻz"
+    assert words.sounds("stack's") == "stˈæks" and words.sounds("deques") == "dˈɛks"
+    assert "arr" in words and "boxs" in words and "xyzzy" not in words
     assert not list(tmp_path.rglob("bad.txt")) and not list(tmp_path.rglob("*.part"))
+
+
+def test_words_from_an_older_version_are_changed_once(monkeypatch, tmp_path):
+    monkeypatch.setattr(kokoro_voice, "FOLDER", tmp_path)
+    (tmp_path / "lexicon-us-en.txt").write_text("stack s t ˈ æ k\n", encoding="utf-8")
+    assert not kokoro_voice.is_downloaded()
+    (tmp_path / "words.txt").write_text("old", encoding="utf-8")
+    assert kokoro_voice.is_downloaded() and not (tmp_path / "words.txt").exists()
+    assert "stack" in kokoro_voice.Words(tmp_path / "words.db")

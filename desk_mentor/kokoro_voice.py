@@ -4,6 +4,8 @@ Model: Kokoro-82M (Apache 2.0). It runs with the sherpa-onnx package.
 """
 
 import hashlib
+import re
+import sqlite3
 import tarfile
 
 import numpy as np
@@ -19,7 +21,10 @@ CHECKSUM = "60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4"
 MODELS = PROJECT_FOLDER / "models"
 FOLDER = MODELS / NAME
 NEEDED_FILES = ["model.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "LICENSE"]
-WORDS_FILE = "words.txt"  # the voice's own words, plus our code words. It is made last.
+WORDS_FILE = "words.db"   # it is made last, so when it is there, everything is there
+OLD_WORDS_FILE = "words.txt"
+ONE_WORD_FILE = "one-word.txt"
+HISSING = "szʃʒʧʤ"        # after these sounds, the ending is a whole syllable: box, boxes
 
 VOICES = {  # name -> its number inside the model
     "af_heart": 3, "af_bella": 2, "af_nicole": 6, "am_michael": 16, "am_fenrir": 14,
@@ -41,15 +46,69 @@ CODE_SOUNDS = {
 
 def add_ending(sounds):
     """Sounds of the word with an s: stack -> stacks, array -> arrays, index -> indexes"""
-    if sounds[-1] in "szʃʒʧʤ":
+    if sounds[-1] in HISSING:
         return sounds + "ᵻz"
     if sounds[-1] in "ptkfθ":
         return sounds + "s"
     return sounds + "z"
 
 
+class Words:
+    """A dictionary on the disk: word -> its sounds.
+
+    It has 178,000 words. In memory they would need more than 100 MB, and we use only a few.
+    """
+
+    def __init__(self, file):
+        self.data = sqlite3.connect(file, check_same_thread=False)
+
+    def __contains__(self, word):
+        return self.sounds(word) is not None
+
+    def sounds(self, word):
+        word = word.lower()
+        known = CODE_SOUNDS.get(word) or self._find(word)
+        if known:
+            return known
+        for ending in ("'s", "es", "s"):
+            base = word.removesuffix(ending)
+            if base == word or len(base) < 2:
+                continue
+            sounds = CODE_SOUNDS.get(base) or self._find(base)
+            if sounds and (ending != "es" or sounds[-1] in HISSING):
+                return add_ending(sounds)
+        return None
+
+    def _find(self, word):
+        row = self.data.execute("SELECT sounds FROM words WHERE word = ?", (word,)).fetchone()
+        return row[0] if row else None
+
+
+def make_words_file():
+    """Turn the word list of the voice into a small database. This happens only once."""
+    unfinished = FOLDER / "words.part"
+    unfinished.unlink(missing_ok=True)
+    data = sqlite3.connect(unfinished)
+    data.execute("CREATE TABLE words (word TEXT PRIMARY KEY, sounds TEXT) WITHOUT ROWID")
+    with open(FOLDER / "lexicon-us-en.txt", encoding="utf-8") as lines:
+        pairs = (line.strip().split(" ", 1) for line in lines if " " in line.strip())
+        rows = ((word, sounds.replace(" ", "")) for word, sounds in pairs)
+        data.executemany("INSERT OR IGNORE INTO words VALUES (?, ?)", rows)
+    data.commit()
+    data.close()
+    # The voice engine wants a word list too, but it does not need it. So it gets one word.
+    (FOLDER / ONE_WORD_FILE).write_text("kokoro k ˈ O k ə ɹ O\n", encoding="utf-8")
+    unfinished.rename(FOLDER / WORDS_FILE)
+    (FOLDER / OLD_WORDS_FILE).unlink(missing_ok=True)
+
+
 def is_downloaded():
-    return (FOLDER / WORDS_FILE).exists()
+    if (FOLDER / WORDS_FILE).exists():
+        return True
+    if (FOLDER / OLD_WORDS_FILE).exists():  # from an older version of desk-mentor
+        make_words_file()
+        return True
+    return False
 
 
 def download():
@@ -82,7 +141,7 @@ def download():
         raise MentorError(f"I could not get the voice. ({error})")
     finally:
         package.unlink(missing_ok=True)
-    write_words()
+    make_words_file()
     print("Done. The Kokoro voice is ready.")
 
 
@@ -99,26 +158,6 @@ def unpack(package):
         raise MentorError("The voice package does not have all its files.")
 
 
-def write_words():
-    """Add our code words, and the missing -s forms, to the words of the voice."""
-    lines = (FOLDER / "lexicon-us-en.txt").read_text(encoding="utf-8").splitlines()
-    known = {line.split(" ", 1)[0] for line in lines}
-    sounds_of = dict(line.split(" ", 1) for line in lines if " " in line)
-    sounds_of = {word: sounds.replace(" ", "") for word, sounds in sounds_of.items()}
-    sounds_of.update(CODE_SOUNDS)
-
-    extra = {word: sounds for word, sounds in CODE_SOUNDS.items() if word not in known}
-    for word, sounds in sounds_of.items():
-        if not word.isalpha() or len(word) < 2 or word.endswith("s"):
-            continue
-        needs_es = sounds[-1] in "szʃʒʧʤ" and not word.endswith("e")  # box -> boxes
-        for longer in (word + ("es" if needs_es else "s"), word + "'s"):
-            if longer not in known:
-                extra[longer] = add_ending(sounds)
-    lines += [f"{word} {' '.join(sounds)}" for word, sounds in extra.items()]
-    (FOLDER / WORDS_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
 class KokoroVoice:
     def __init__(self, name, speed=1.0):
         if name not in VOICES:
@@ -131,20 +170,32 @@ class KokoroVoice:
             raise MentorError("The package sherpa-onnx is missing.")
 
         self.number = VOICES[name]
-        self.speed = speed
-        words = FOLDER / WORDS_FILE
-        with open(words, encoding="utf-8") as file:
-            self.known_words = {line.split(" ", 1)[0].strip() for line in file}
+        self.words = Words(FOLDER / WORDS_FILE)
         kokoro = sherpa_onnx.OfflineTtsKokoroModelConfig(
             model=str(FOLDER / "model.onnx"), voices=str(FOLDER / "voices.bin"),
-            tokens=str(FOLDER / "tokens.txt"), lexicon=str(words))
+            tokens=str(FOLDER / "tokens.txt"), lexicon=str(FOLDER / ONE_WORD_FILE))
         model = sherpa_onnx.OfflineTtsModelConfig(kokoro=kokoro, num_threads=4)
         self.engine = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=model))
+        self.how = sherpa_onnx.GenerationConfig()
+        self.how.sid = self.number
+        self.how.speed = speed
 
     def make_sound(self, sentence):
         """Return the sound and its speed (samples per second)."""
-        words = make_speakable(sentence, self.known_words)
-        audio = self.engine.generate(words, sid=self.number, speed=self.speed)
+        words = make_speakable(sentence, self.words)
+        sounds = self.write_sounds(words)
+        self.how.phoneme_codepoints = [[ord(sign) for sign in sounds]]
+        audio = self.engine.generate(words, self.how)
         if len(audio.samples) == 0:
             raise MentorError("Kokoro made no sound.")
         return np.array(audio.samples, dtype=np.float32), audio.sample_rate
+
+    def write_sounds(self, text):
+        """Look at line two. -> lˈʊk æt lˈIn tˈu."""
+        result = []
+        for piece in re.findall(r"[A-Za-z']+|[.,?!;:]", text):
+            if piece in ".,?!;:":
+                result.append(piece)
+            else:
+                result.append(" " + (self.words.sounds(piece) or ""))
+        return "".join(result).strip()

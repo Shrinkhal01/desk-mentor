@@ -9,7 +9,10 @@ from .errors import BusyError, MentorError
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 TIMEOUT_SECONDS = 60
 TRIES = 3
-REST_SECONDS = 300  # leave a busy model alone for 5 minutes
+REST_SECONDS = 300        # leave a busy model alone for 5 minutes
+LONG_REST_SECONDS = 3600  # its limit is used up, so it needs much longer
+
+busy_until = {}  # model name -> the time when we may try it again. All sessions share it.
 
 
 class Gemini:
@@ -17,7 +20,7 @@ class Gemini:
         self.key = key
         self.backup_models = list(backup_models)
         self.tokens_used = 0
-        self.busy_until = {}  # model name -> the time when we may try it again
+        self.web = requests.Session()  # keeps the connection open, so each question is faster
         self.last_model = {}  # the wanted model -> the model that really answered
 
     def ask(self, model, steps, system="", generation=None, response_format=None,
@@ -48,15 +51,18 @@ class Gemini:
     def _send_to_first_free(self, models, body):
         """Try the models in order, and skip the ones that are resting."""
         problem = None
-        free = [name for name in models if time.time() >= self.busy_until.get(name, 0)]
+        free = [name for name in models if time.time() >= busy_until.get(name, 0)]
 
-        for name in free or models:
+        choices = free or models
+        for name in choices:
             body["model"] = name
+            is_last = name == choices[-1]
             try:
-                answer = self._send(body)
+                answer = self._send(body, TRIES if is_last else 1)
             except BusyError as error:
                 problem = error
-                self.busy_until[name] = time.time() + REST_SECONDS
+                rest = LONG_REST_SECONDS if error.limit_reached else REST_SECONDS
+                busy_until[name] = time.time() + rest
                 continue
             if name != self.last_model.get(models[0], models[0]):
                 print(f"  (now using {name})")
@@ -64,25 +70,28 @@ class Gemini:
             return answer
         raise problem
 
-    def _send(self, body):
+    def _send(self, body, tries):
+        """tries says how often a busy model is asked again."""
         headers = {"x-goog-api-key": self.key}
         problem = MentorError("Gemini did not answer. Please try again.")
 
         for attempt in range(TRIES):
             if attempt > 0:
-                time.sleep(attempt)
+                time.sleep(attempt * 0.5)
             try:
-                reply = requests.post(URL, json=body, headers=headers, timeout=TIMEOUT_SECONDS)
+                reply = self.web.post(URL, json=body, headers=headers, timeout=TIMEOUT_SECONDS)
             except requests.RequestException:
                 problem = MentorError("I cannot reach Gemini. Check your internet connection.")
                 continue
 
             if reply.status_code >= 500:
                 problem = BusyError("Gemini is busy right now. Try again in a minute.")
+                if attempt + 1 >= tries:
+                    raise problem  # another model may be free, so do not wait for this one
                 continue
             if reply.status_code in (404, 429):
                 # Unknown model, or its limit is used up. Another model may still work.
-                raise BusyError(explain_error(reply))
+                raise BusyError(explain_error(reply), limit_reached=reply.status_code == 429)
             if reply.status_code != 200:
                 raise MentorError(explain_error(reply))
             try:

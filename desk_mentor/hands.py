@@ -9,6 +9,7 @@ DeskDive keeps you in control:
 import json
 import shutil
 import subprocess
+import sys
 import time
 
 from . import status as news
@@ -20,8 +21,7 @@ MODES = {"risky": "standard", "everything": "step_confirm"}
 # Claude gets these DeskDive tools and nothing else.
 TOOLS = ["desktop_observe", "desktop_act", "overlay_annotate", "session_status", "session_stop"]
 
-OK_SECONDS = 90         # how long it waits for your click on the Confirm card
-OK_CHECK_SECONDS = 0.5
+OK_CHECK_SECONDS = 0.3
 
 
 class Hands:
@@ -53,7 +53,7 @@ class Hands:
         """Get ready for a new request. Return False if you made an emergency stop."""
         status = self._status()
         if status is None:
-            raise MentorError("DeskDive is not running any more. Start desk-mentor again.")
+            return True  # it crashed or was closed. The worker starts it again.
         state = status["session"]["state"]
         if state == "terminated":
             return False
@@ -62,28 +62,28 @@ class Hands:
             self.resume()
         return True
 
-    def is_asking(self):
-        """True while DeskDive shows its Confirm card."""
+    def state(self):
+        """ready, running, reviewing (it waits for your OK), paused, terminated or off."""
         status = self._status()
-        return status is not None and status["session"]["state"] == "reviewing"
+        return status["session"]["state"] if status else "off"
 
     def wait_for_your_ok(self):
-        """Wait until you click Confirm or Cancel. Return False if you did not."""
-        if not self.is_asking():
-            return True
-        news.note("DeskDive needs your OK. Find its card on the screen, "
-                  "then click Confirm or Cancel.")
-        end = time.monotonic() + OK_SECONDS
-        while time.monotonic() < end:
-            time.sleep(OK_CHECK_SECONDS)
-            if not self.is_asking():
-                return True
-        return False
+        """Wait while the Confirm card is open. Return True if you clicked Confirm.
+
+        DeskDive closes the card after 10 seconds. It also closes when you click somewhere
+        else or press a key. Then the session is paused, and nothing was done.
+        """
+        news.tell("asking", "yes")  # our own bar hides, because the card opens at the same place
+        try:
+            while self.state() == "reviewing":
+                time.sleep(OK_CHECK_SECONDS)
+        finally:
+            news.tell("asking", "")
+        return not self.is_stopped()
 
     def is_stopped(self):
         """True if you touched the mouse or made an emergency stop."""
-        status = self._status()
-        return status is None or status["session"]["state"] in ("paused", "terminated")
+        return self.state() in ("paused", "terminated", "off")
 
     def resume(self):
         result = self._run("session", "resume")
@@ -98,9 +98,12 @@ class Hands:
     def claude_options(self):
         """The extra command line options that give Claude these tools."""
         server = {"command": self.program, "args": ["mcp"]}
-        names = ",".join(f"mcp__deskdive__{tool}" for tool in TOOLS)
-        return ["--mcp-config", json.dumps({"mcpServers": {"deskdive": server}}),
-                "--allowedTools", names]
+        notes = {"command": sys.executable, "args": ["-m", "desk_mentor.notes_server"],
+                 "env": {"PYTHONPATH": str(PROJECT_FOLDER)}}
+        names = [f"mcp__deskdive__{tool}" for tool in TOOLS]
+        names += ["mcp__notes__write_note", "mcp__notes__change_note"]
+        servers = {"mcpServers": {"deskdive": server, "notes": notes}}
+        return ["--mcp-config", json.dumps(servers), "--allowedTools", ",".join(names)]
 
     def _status(self):
         result = self._run("session", "status", "--json")
@@ -123,6 +126,8 @@ def describe_tool(name, details):
     """Say in a few words what Claude is doing now."""
     if name.endswith("desktop_observe"):
         return "looking at the screen"
+    if name.endswith("_note"):
+        return f"writing the note: {details.get('title', '')}"
     if name.endswith("overlay_annotate"):
         return "drawing on the screen"
     if not name.endswith("desktop_act"):

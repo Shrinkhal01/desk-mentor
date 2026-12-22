@@ -67,7 +67,7 @@ This makes **desk-mentor.app** in your own Applications folder. Start it from Sp
 ./start --get-voice
 ```
 
-This downloads **Kokoro** (350 MB, once). It runs on your Mac, so it has no daily limit and needs no key. Without it, the Mac's built-in voice speaks. Choose the voice in `settings.toml` under `kokoro_voice`, and how fast it talks under `kokoro_speed`.
+This downloads **Kokoro** (350 MB, once). It runs on your Mac, so it has no daily limit and needs no key. It uses about 600 MB of memory while it is on. If your Mac is slow, choose "it types", or set `engine = "mac"`. Without it, the Mac's built-in voice speaks. Choose the voice in `settings.toml` under `kokoro_voice`, and how fast it talks under `kokoro_speed`.
 
 ## Live teacher
 
@@ -94,9 +94,11 @@ Choose **Gemini** or **Claude**, then **Do the work for me on this Mac**. Say th
 |---|---|
 | Pause it | Touch the mouse or keyboard. Your next request starts it again |
 | Stop it | Press **Escape twice**. It stays stopped until you say **"continue"** |
-| Allow a risky action | The bar says "DeskDive needs your OK". Read its card, then click Confirm or Cancel within 90 seconds. The AI is not allowed to |
+| Allow a risky action | A card opens at the top. Read it, then click **Confirm within 10 seconds**. Do not click or type anywhere else, because that cancels it. If it closes, say **"continue"**. The AI is not allowed to click it |
 
-- The AI gets only screen tools. It has no direct access to files or commands, but it can reach anything it can click, so **watch it while it works**.
+- **Notes and lists** are written into the Notes app directly. This needs no typing, no Enter key and no Confirm card. macOS asks you once to allow it. desk-mentor can only make new notes, and change notes that it made in this session. If you edited such a note, it leaves it alone.
+- Everywhere else, the Enter, Backspace and Delete keys need your OK each time.
+- The AI gets only screen tools and these note tools. It has no direct access to files or commands, but it can reach anything it can click, so **watch it while it works**.
 - It is told to ask before it sends, buys, deletes or changes settings, and never to type passwords. These are instructions, and an AI can make mistakes. DeskDive's Confirm card is a second check, but it cannot recognise every risky click.
 - For more safety, set `ask_before = "everything"` in `settings.toml`.
 
@@ -123,6 +125,7 @@ Choose **Gemini** or **Claude**, then **Do the work for me on this Mac**. Say th
 | News | `status.py` | Tells the window what is happening |
 | Reading code | `speakable.py` | Turns `i <= n` into "i less than or equal to n" |
 | **H**ands | `hands.py`, `tools.py`, `gemini_worker.py` | Clicks and types through DeskDive |
+| Notes | `notes.py`, `notes_server.py` | Writes into the Notes app directly |
 
 The AI's instructions are in `teacher.md` (live teacher), `guide.md` (only guide) and `hands.md` (do the work). Models, voice and microphone are in `settings.toml`. You can edit both.
 

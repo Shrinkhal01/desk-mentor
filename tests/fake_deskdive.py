@@ -42,6 +42,7 @@ elif arguments == ["mcp"]:
                 failed = True
             if "needs ok" in line:
                 file.write_text("reviewing standard")
-            words = {"type": "text", "text": "no such app" if failed else "executed"}
+            words = {"type": "text", "text": "no such app" if failed else json.dumps(
+                {"status": "reviewing" if "needs ok" in line else "executed"})}
             answer["result"] = {"isError": failed, "content": [words]}
         print(json.dumps(answer), flush=True)

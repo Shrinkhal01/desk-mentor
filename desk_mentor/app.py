@@ -176,6 +176,9 @@ class App:
         self.panel.set_eyes_closed(False)
         self.bar.eyes_closed = False
         self.bar.it_speaks = choices.it_speaks
+        if self.bar.hands_are_on != (choices.job == "work"):
+            self.bar.hands_are_on = choices.job == "work"
+            self.bar.go_home()
         self.bar.set_text(privacy_text(choices), seconds=KEEP_LONGER_SECONDS)
         self.show_bar()
         save_last_choices(choices)
@@ -231,6 +234,8 @@ class App:
             self.bar.set_state(text)
         elif kind == "level":
             self.bar.sound.set_level(float(text))
+        elif kind == "asking":  # DeskDive's Confirm card opens at the same place as our bar
+            self.bar.hide() if text else self.show_bar()
         elif kind == "ok":
             self.bar.show_ok()
         elif kind == "eyes_ready":

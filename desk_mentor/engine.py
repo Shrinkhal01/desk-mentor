@@ -1,5 +1,6 @@
 """ENGINE: puts all parts together and runs one session. Terminal and the app both use it."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from . import status
@@ -100,8 +101,10 @@ def run_session(choices, settings, on_start=None):
         if hands:
             hands.start()
         brain.get_ready()  # it starts while the voice and the microphone get ready
-        voice = Voice(gemini, settings["voice"]) if choices.it_speaks else None
-        get_words = make_listener(choices, gemini, settings, watcher)
+        with ThreadPoolExecutor() as helpers:  # load the voice while the microphone gets ready
+            voice = helpers.submit(Voice, gemini, settings["voice"]) if choices.it_speaks else None
+            get_words = make_listener(choices, gemini, settings, watcher)
+        voice = voice.result() if voice else None
         Session(get_words, eyes, brain, voice, hands, watcher).run()
     finally:
         if watcher:

@@ -13,6 +13,7 @@ import numpy as np
 from . import status
 from .errors import MentorError
 from .eyes import to_pixels
+from .mac import seconds_since_input
 
 LOOK_EVERY_SECONDS = 1.0
 SMALL_SIZE = (800, 520)       # small grey pictures are enough to see a change
@@ -21,6 +22,8 @@ CURSOR_PIXELS = 15            # a blinking cursor changes about this many pixels
 ENOUGH_PIXELS = 40            # about one new word
 LONGEST_TYPING_SECONDS = 45   # look anyway if you never stop typing
 PROBLEMS_BEFORE_STOPPING = 3
+QUIET_SECONDS = 5             # after this long without a key or the mouse, it looks less often
+SECONDS_BETWEEN_QUIET_LOOKS = 10
 TERMINAL_SECONDS = 0.3        # Terminal needs a moment to show a new line
 
 CHECK = """(This is an automatic look at my screen. I did not say anything.)
@@ -49,6 +52,7 @@ class ChangeDetector:
         self.checked = None
         self.previous = None
         self.moved_at = 0
+        self.has_change = False  # something is new, but it was not checked yet
         self.started_at = None
 
     def add(self, picture, now):
@@ -64,7 +68,8 @@ class ChangeDetector:
                 self.started_at = now
         self.previous = picture.copy()
 
-        if changed_pixels(picture, self.checked) < ENOUGH_PIXELS:
+        self.has_change = changed_pixels(picture, self.checked) >= ENOUGH_PIXELS
+        if not self.has_change:
             self.started_at = None
             return False
         if now - self.last_check < self.seconds_between_checks:
@@ -77,6 +82,7 @@ class ChangeDetector:
             return False
 
         self.checked = picture.copy()
+        self.has_change = False
         self.started_at = None
         self.last_check = now
         return True
@@ -110,7 +116,7 @@ def changed_pixels(one, two):
 
 
 def make_small(photo):
-    return np.array(photo.convert("L").resize(SMALL_SIZE))
+    return np.array(photo.small_grey(SMALL_SIZE))
 
 
 def read_answer(answer):
@@ -135,6 +141,8 @@ class Watcher:
         self.finished = threading.Event()
         self.must_start_again = threading.Event()
         self.hidden_before = []
+        self.last_look = -1000
+        self.seconds_since_input = seconds_since_input
         self.watching = False
         self.checks_done = 0
         self.problems = 0
@@ -183,11 +191,14 @@ class Watcher:
         if not self.eyes.open:
             return
 
+        if self._nothing_can_be_new(now):
+            return
+        self.last_look = now
         photo = self.eyes.take_photo()
         small = make_small(photo)
-        if self.eyes.hidden_areas != self.hidden_before:  # our own window is not your work
-            self.detector.ignore_areas(small, self.hidden_before + self.eyes.hidden_areas)
-            self.hidden_before = self.eyes.hidden_areas
+        if photo.hidden_areas != self.hidden_before:  # our own window is not your work
+            self.detector.ignore_areas(small, self.hidden_before + photo.hidden_areas)
+            self.hidden_before = photo.hidden_areas
         if not self.detector.add(small, now):
             return
 
@@ -207,6 +218,11 @@ class Watcher:
             self.hints.put(Hint(hint))
         else:
             self.show_ok()
+
+    def _nothing_can_be_new(self, now):
+        """You did not touch anything, so the screen is probably the same. Save the battery."""
+        return (self.seconds_since_input() > QUIET_SECONDS and not self.detector.has_change
+                and now - self.last_look < SECONDS_BETWEEN_QUIET_LOOKS)
 
     def show_ok(self):
         """Print one line, and make sure this line does not look like your work."""

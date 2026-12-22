@@ -112,3 +112,29 @@ Shrinkhal used the app on the real Mac with Gemini. It opened Notes and typed th
 | `./start` during an old session printed old log lines, which looked like an error | A clear message, and `./start --restart` | Test an update while the old version runs |
 
 **Not tested yet:** these fixes with the real DeskDive on the real Mac.
+
+## Phase 6: 15 loops for a smooth list
+
+Task: "write milk, eggs, rice as a list". It failed on the real Mac. Each loop ran the real app with the real DeskDive on a test screen, found a problem and fixed it. 128 tests pass. After the fixes, 15 of 15 full runs were clean.
+
+| Loop | Found | Fixed by |
+|---|---|---|
+| 1 | A list needs Enter, and every Enter needs an OK | Write into Notes directly |
+| 2 | The Confirm card opened exactly behind our own bar | Our bar hides while the card is open |
+| 3 | We said 90 seconds, but the card closes after 10 | The true time, and "say continue" |
+| 4 | After that, only "I have stopped" | It says why, and what to do |
+| 5 | 3.6 seconds lost with a busy model | No second try when another model is free. All sessions remember it |
+| 6 | Two actions in one round were refused | Look again, then repeat the action |
+| 7 | DeskDive's bar was on top of ours | Our bar is lower while the hands are on |
+| 8 | The voice needed 938 MB | Words are looked up on the disk |
+| 9 | Each look read a big PNG | JPEG, opened only as big as needed |
+| 10 | It took a screenshot every second, even when nobody was there | Look less when there is no input |
+| 11 | A missing font cost time at the start | Use only fonts that exist |
+| 12 | A double click sent "close your eyes" twice | The button waits until it is done |
+| 13 | When DeskDive crashed, desk-mentor crashed too | It starts DeskDive again |
+| 14 | An empty answer was reported as "Done." | It says that nothing was done |
+| 15 | Clicks were slow, and the manual named a setting that does not exist | "fast", tested with the real program |
+
+**New rules:** Run the user's exact words before saying it works. Put two programs on the same screen before you ship them together. Try a setting in the real program, not only in the manual. Never report success without proof.
+
+**Not tested yet:** the real Notes app and its permission question, and the speed on the real Mac.

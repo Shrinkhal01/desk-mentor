@@ -67,15 +67,18 @@ def test_a_failed_action_is_reported_to_gemini(work):
     assert "Wrong tool" in results[1] and "Wrong tool" in results[2]
 
 
-def test_touching_the_mouse_stops_the_work(work):
-    reply, done, gemini, _ = work([
-        [call("type_text", text="touch the mouse"), call("type_text", text="more")],
-        spoken("I stopped after the title.")])
-    assert reply == "I stopped after the title."
-    assert len(done) == 1
-    assert gemini.questions[-1]["generation"]["tool_choice"] == "none"
-    results = [step for step in gemini.questions[-1]["steps"] if step["type"] == "function_result"]
-    assert len(results) == 2  # every call gets an answer, or Gemini reports an error
+def test_touching_the_mouse_stops_the_work_at_once(work):
+    reply, done, gemini, worker = work([
+        [call("type_text", text="touch the mouse"), call("type_text", text="more")]])
+    assert "you used the mouse" in reply and "continue" in reply
+    assert len(done) == 1 and len(gemini.questions) == 1  # no second question, so no waiting
+
+
+def test_only_the_last_action_of_a_round_takes_a_picture(work):
+    _, done, gemini, _ = work([
+        [call("click", x=1, y=1), call("type_text", text="milk")], spoken("Done.")])
+    first, second = results_of(gemini)
+    assert len(done) == 2 and len(first) == 1 and second[1]["type"] == "image"
 
 
 def test_it_does_not_work_forever(work):
@@ -97,7 +100,7 @@ def test_only_the_newest_pictures_are_kept():
 
     steps = [step() for _ in range(5)]
     forget_old_pictures(steps)
-    assert [len(item["result"]) for item in steps] == [1, 1, 1, 2, 2]
+    assert [len(item["result"]) for item in steps] == [1, 1, 1, 1, 2]
 
 
 def test_places_are_translated_and_kept_on_the_screen():
@@ -108,7 +111,7 @@ def test_places_are_translated_and_kept_on_the_screen():
 def test_every_tool_can_be_translated():
     examples = {"string": "https://a.b", "integer": 1, "array": ["a"]}
     for item in TOOLS:
-        if item["name"] in ("look", "wait"):
+        if item["name"] in ("look", "wait", "write_note", "change_note"):
             continue
         fields = item["parameters"]["properties"]
         assert to_deskdive(item["name"], {key: examples[value["type"]]
@@ -121,26 +124,38 @@ def results_of(gemini):
 
 
 def test_it_waits_for_your_ok_and_then_goes_on(work, desk, monkeypatch):
-    notes = []
-    monkeypatch.setattr(hands_file.news, "note", notes.append)
-    clock = SimpleNamespace(monotonic=time.monotonic,
-                            sleep=lambda _: desk.write_text("ready standard"))  # you click
+    news = []
+    clock = SimpleNamespace(sleep=lambda _: desk.write_text("ready standard"))  # you click
     monkeypatch.setattr(hands_file, "time", clock)
+    monkeypatch.setattr(hands_file.news, "listeners", [lambda *item: news.append(item)])
     reply, done, _, _ = work([[call("type_text", text="needs ok")],
                               [call("type_text", text="more")], spoken("Done.")])
     assert reply == "Done." and len(done) == 2
-    assert any("Confirm" in note for note in notes)
+    assert ("asking", "yes") in news and news[-1][0] != "asking" or ("asking", "") in news
 
 
-def test_it_stops_when_you_do_not_answer_the_card(work, monkeypatch):
-    monkeypatch.setattr(hands_file, "OK_SECONDS", 0.05)
-    monkeypatch.setattr(hands_file, "OK_CHECK_SECONDS", 0.01)
+def test_a_closed_card_is_explained_and_you_can_continue(work, desk, monkeypatch):
+    clock = SimpleNamespace(sleep=lambda _: desk.write_text("paused standard"))
+    monkeypatch.setattr(hands_file, "time", clock)
     reply, done, gemini, worker = work([
-        [call("type_text", text="needs ok"), call("type_text", text="more")],
-        spoken("Please click the card.")])
-    assert reply == "Please click the card." and len(done) == 1
-    assert "did not answer" in results_of(gemini)[0][0]["text"]
-    assert "still waits" in worker.think("go on", None)  # the card is still open
+        [call("type_text", text="needs ok"), call("type_text", text="more")]])
+    assert "10 seconds" in reply and "Say continue" in reply
+    assert len(done) == 1 and len(gemini.questions) == 1
+
+    desk.write_text("ready standard")  # the session does this when you say continue
+    gemini.answers.append(spoken("Finished."))
+    said = []
+    assert worker.think("Continue.", None, said.append) == "Finished."
+
+
+def test_you_hear_about_the_card_at_once(work, desk, monkeypatch):
+    clock = SimpleNamespace(sleep=lambda _: desk.write_text("ready standard"))
+    monkeypatch.setattr(hands_file, "time", clock)
+    _, _, gemini, worker = work([spoken("Hello.")])
+    gemini.answers += [[call("type_text", text="needs ok")], spoken("All done.")]
+    said = []
+    worker.think("write it", None, said.append)
+    assert "click Confirm" in said[0] and said[-1].strip() == "All done."
 
 
 def test_after_a_failed_action_gemini_sees_the_screen(work):

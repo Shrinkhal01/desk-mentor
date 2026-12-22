@@ -2,6 +2,7 @@ import pytest
 
 from desk_mentor.errors import MentorError
 from desk_mentor.eyes import Eyes as RealEyes
+from desk_mentor.eyes import Photo
 from desk_mentor.live_reply import LiveReply
 from desk_mentor.session import Session
 from desk_mentor.voice import Voice, clean_speech, wait_or_skip
@@ -159,6 +160,8 @@ def test_screenshot_is_made_smaller():
     import io
 
     from PIL import Image
-    text = RealEyes({"max_side": 1600}).encode(Image.new("RGB", (3420, 2224)))
+    file = io.BytesIO()
+    Image.new("RGB", (3420, 2224)).save(file, "JPEG")
+    text = RealEyes({"max_side": 1600}).encode(Photo(file.getvalue()))
     picture = Image.open(io.BytesIO(base64.b64decode(text)))
     assert picture.format == "JPEG" and picture.size[0] == 1600

@@ -1,15 +1,18 @@
 """./start --check tests each part alone, so you know exactly which one is broken."""
 
+import io
+
 from PIL import Image, ImageDraw
 
 from .claude_brain import ClaudeBrain
 from .ears import Ears
-from .errors import MentorError
-from .eyes import Eyes
+from .errors import MentorError, ToolError
+from .eyes import Eyes, Photo
 from .gemini import Gemini
 from .gemini_brain import GeminiBrain
 from .gemini_worker import GeminiWorker
 from .hands import Hands
+from .notes import Notes
 from .settings import find_gemini_key, load_guide, load_hands_guide, load_teacher_guide
 from .voice import Voice
 from .watcher import CHECK, read_answer
@@ -36,7 +39,9 @@ BAD_CODE = GOOD_CODE.replace("a.length - 1", "a.length")
 def draw_code(eyes, code):
     photo = Image.new("RGB", (1600, 1000), "white")
     ImageDraw.Draw(photo).text((80, 80), code, fill="black", font_size=28)
-    return eyes.encode(photo)
+    file = io.BytesIO()
+    photo.save(file, "JPEG", quality=95)
+    return eyes.encode(Photo(file.getvalue()))
 
 
 def check_teacher(brain, eyes):
@@ -126,6 +131,14 @@ def run_check(settings):
 
     if settings["voice"]["engine"] != "gemini":
         test("VOICE", lambda: check_voice(None, settings["voice"]))
+
+    def test_notes():
+        try:
+            return Notes().check()
+        except ToolError as error:
+            raise MentorError(str(error))
+
+    test("NOTES (macOS may ask you to allow it)", test_notes)
 
     keys = []
 

@@ -99,7 +99,8 @@ def test_claude_gets_the_screen_tools_and_nothing_else(desk, monkeypatch):
     command = started[0]
     assert command[command.index("--tools") + 1] == ""
     allowed = command[command.index("--allowedTools") + 1].split(",")
-    assert all(name.startswith("mcp__deskdive__") for name in allowed)
+    notes = {"mcp__notes__write_note", "mcp__notes__change_note"}
+    assert all(name.startswith("mcp__deskdive__") for name in set(allowed) - notes)
 
 
 def test_shows_what_claude_is_doing():

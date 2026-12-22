@@ -3,6 +3,7 @@
 If one of them fails, the app still works. It only looks a little less tidy.
 """
 
+import ctypes
 import sys
 
 SHOW_ON_EVERY_DESKTOP = 1 << 0
@@ -46,3 +47,23 @@ def float_everywhere(widget):
         SHOW_ON_EVERY_DESKTOP | STAY_WHEN_DESKTOPS_CHANGE | SHOW_OVER_FULL_SCREEN_APPS)
     window.setLevel_(ABOVE_NORMAL_WINDOWS)
     window.setHidesOnDeactivate_(False)
+
+
+ANY_INPUT = 0xFFFFFFFF
+_input_clock = None
+
+
+def seconds_since_input():
+    """How long ago you used the keyboard or the mouse. 0 when we cannot know it."""
+    global _input_clock
+    if sys.platform != "darwin":
+        return 0.0
+    if _input_clock is None:
+        try:
+            library = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+            _input_clock = library.CGEventSourceSecondsSinceLastEventType
+        except (OSError, AttributeError):
+            return 0.0
+        _input_clock.argtypes = [ctypes.c_int32, ctypes.c_uint32]
+        _input_clock.restype = ctypes.c_double
+    return _input_clock(0, ANY_INPUT)

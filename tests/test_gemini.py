@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 import requests
 
@@ -28,7 +30,8 @@ def prepare(monkeypatch, replies):
             raise reply
         return reply
 
-    monkeypatch.setattr(gemini_file.requests, "post", post)
+    monkeypatch.setattr(gemini_file.requests, "Session", lambda: SimpleNamespace(post=post))
+    monkeypatch.setattr(gemini_file, "busy_until", {})
     monkeypatch.setattr(gemini_file.time, "sleep", lambda seconds: None)
     return calls
 
@@ -59,21 +62,22 @@ def test_gives_up_politely_without_internet(monkeypatch):
 
 
 def test_a_busy_model_is_replaced_by_the_backup(monkeypatch):
-    calls = prepare(monkeypatch, [Reply(503, None)] * 3 + [GOOD])
+    calls = prepare(monkeypatch, [Reply(503, None), Reply(503, None), GOOD])
     assert read_text(Gemini("key", ["backup"]).ask("main", [])) == "hi"
-    assert [call["model"] for call in calls] == ["main"] * 3 + ["backup"]
+    # No second try for the first model. The last one gets more tries, because nothing is left.
+    assert [call["model"] for call in calls] == ["main", "backup", "backup"]
 
 
 def test_a_busy_model_rests_for_five_minutes(monkeypatch):
     clock = [1000]
-    calls = prepare(monkeypatch, [Reply(503, None)] * 3 + [GOOD, GOOD, GOOD])
+    calls = prepare(monkeypatch, [Reply(503, None), GOOD, GOOD, GOOD])
     monkeypatch.setattr(gemini_file.time, "time", lambda: clock[0])
     gemini = Gemini("key", ["backup"])
     gemini.ask("main", [])
     gemini.ask("main", [])
     clock[0] += 301
     gemini.ask("main", [])
-    assert [call["model"] for call in calls][3:] == ["backup", "backup", "main"]
+    assert [call["model"] for call in calls] == ["main", "backup", "backup", "main"]
 
 
 @pytest.mark.parametrize("status", [404, 429])

@@ -4,19 +4,27 @@ The loop: look -> Gemini picks an action -> do it -> look again -> ... -> finish
 """
 
 from . import status
-from .errors import MentorError
+from .errors import MentorError, ToolError
 from .gemini import data_part, model_step, read_text, text_part, user_step
-from .tools import TOOLS, DeskDiveTools, ToolError, describe
+from .notes import Notes
+from .tools import NOTE_TOOLS, TOOLS, DeskDiveStopped, DeskDiveTools, describe
 
 MOST_ROUNDS = 40
 TURNS_TO_REMEMBER = 10
-PICTURES_TO_KEEP = 2
-STOPPED = "The user paused or stopped you. Do nothing more. Say what you finished, and wait."
+PICTURES_TO_KEEP = 1  # one is enough, and a smaller question gets a faster answer
 
-NO_ANSWER = ("This action needs the user's OK on DeskDive's card, and the user did not answer. "
-             "It was not done. Ask the user to click Confirm or Cancel on the card.")
+ASK_FOR_OK = "I need your OK for this step. Please click Confirm on the card. "
+NO_OK = ("I didn't get your OK, so I stopped. You have 10 seconds to click Confirm on the card. "
+         "Say continue, and I'll ask again.")
+TOUCHED = "I stopped because you used the mouse or the keyboard. Say continue, and I'll go on."
+TOO_LONG = ("This is taking many steps, so I stopped to check with you. "
+            "Tell me to go on if it looks right.")
 FAILED = ("It failed: {}. It may be half done. Look at this new picture first. For example, "
           "some letters may already be typed, so do not type them twice.")
+
+
+class Stopped(Exception):
+    """You stopped the work. The message says why, and it is shown to you."""
 
 
 class GeminiWorker:
@@ -28,75 +36,122 @@ class GeminiWorker:
         self.guide = guide
         self.hands = hands
         self.tools = None
+        self.notes = Notes()
         self.turns = []
         self.actions_done = 0
+        self.done_now = []       # what it did for this request
+        self.say = None          # says a sentence at once, before the work is finished
+        self.said_something = False
+        self.must_end = False
 
     def get_ready(self):
-        pass
-
-    def interrupt(self):
-        pass
-
-    def think(self, words, _picture, _on_piece=None):
-        """Do what the user asked, and return a short report."""
+        """Connect to DeskDive before your first request, so the first action is faster."""
         if self.tools is None:
             self.tools = DeskDiveTools(self.hands.program)
 
-        if not self.hands.wait_for_your_ok():
-            return "DeskDive still waits for your OK. Click Confirm or Cancel on its card first."
+    def interrupt(self):
+        self.must_end = True
+
+    def think(self, words, _picture, on_piece=None):
+        """Do what the user asked, and return a short report."""
+        self.get_ready()
+        self.say = on_piece
+        self.said_something = False
+        self.done_now = []
         try:
-            picture = self.tools.look()
-        except ToolError as error:
-            raise MentorError(f"DeskDive cannot see the screen. ({error})")
+            reply = self._work(words)
+        except Stopped as reason:
+            reply = str(reason)
+        self._remember(words, reply)
+        if self.said_something:
+            on_piece("\n" + reply)  # the early sentence came first, so add the rest
+        return reply
+
+    def _work(self, words):
+        picture = self._first_look()
 
         steps = [step for turn in self.turns for step in turn]
+        if self.notes.description:
+            words += f"\n(The last note that you wrote. {self.notes.description})"
         steps.append(user_step(text_part(words), data_part("image", "image/jpeg", picture)))
-        stopped = False
 
         for _ in range(MOST_ROUNDS):
             forget_old_pictures(steps)
-            may_act = "none" if stopped else "auto"
-            answer = self.gemini.ask(
-                self.model, steps, system=self.guide, tools=TOOLS,
-                generation={"thinking_level": "low", "tool_choice": may_act})
+            answer = self.gemini.ask(self.model, steps, system=self.guide, tools=TOOLS,
+                                     generation={"thinking_level": "low", "tool_choice": "auto"})
+            if self.must_end:
+                raise Stopped("I stopped.")
             steps.extend(answer)
 
             calls = [step for step in answer if step.get("type") == "function_call"]
-            if not calls or stopped:
-                return self._finish(words, read_text(answer) or "I have stopped.")
-
+            if not calls:
+                return read_text(answer) or self._no_report()
             for call in calls:
-                if stopped:
-                    steps.append(result_step(call, STOPPED))
-                    continue
-                result, stopped = self._do(call)
-                steps.append(result)
+                is_last = call is calls[-1]
+                steps.append(self._do(call, is_last))
+        return TOO_LONG
 
-        return self._finish(words, "This is taking many steps, so I stopped to check with you. "
-                                   "Tell me to go on if it looks right.")
+    def _no_report(self):
+        """Gemini said nothing. Never call that a success."""
+        if self.done_now:
+            return "I did the steps, but I can't tell if it worked. Please have a look."
+        return "I got an empty answer and did nothing. Please ask me again."
 
-    def close(self):
-        if self.tools:
-            self.tools.close()
-            self.tools = None
+    def _first_look(self):
+        state = self.hands.state()
+        if state == "reviewing" and not self.hands.wait_for_your_ok():
+            raise Stopped(NO_OK)
+        try:
+            if state == "off":
+                raise DeskDiveStopped("")
+            return self.tools.look()
+        except DeskDiveStopped:
+            status.note("DeskDive had stopped. I'm starting it again...")
+            self.close()
+            self.hands.start()
+            self.get_ready()
+            return self.tools.look()
+        except ToolError as error:
+            raise MentorError(f"DeskDive cannot see the screen. ({error})")
 
-    def _do(self, call):
-        """Do one action. Return the result for Gemini, and True if the user stopped us."""
+    def _do(self, call, is_last):
+        """Do one action, and return the result for Gemini."""
         name = call.get("name", "")
         details = call.get("arguments") or {}
-        status.note(f"... {describe(name, details)}")
+        what = describe(name, details)
+        status.note(f"... {what}")
         try:
-            self.tools.do(name, details)
-            if not self.hands.wait_for_your_ok():
-                return result_step(call, NO_ANSWER), True
-            picture = self.tools.look()
+            if name in NOTE_TOOLS:
+                message, picture = self._write_note(name, details), None
+            else:
+                if self.tools.do(name, details):
+                    self._wait_for_ok()
+                # One new picture for each round is enough.
+                message = "Done. This is the screen now." if is_last else "Done."
+                picture = self.tools.look() if is_last else None
         except ToolError as error:
             if self.hands.is_stopped():
-                return result_step(call, STOPPED), True
+                raise Stopped(TOUCHED)
             print(f"      that did not work: {error}")
-            return result_step(call, FAILED.format(error), self._look_again()), False
+            return result_step(call, FAILED.format(error), self._look_again())
         self.actions_done += 1
-        return result_step(call, "Done. This is the screen now.", picture), False
+        self.done_now.append(what)
+        return result_step(call, message, picture)
+
+    def _write_note(self, name, details):
+        try:
+            title, lines, style = details["title"], details["lines"], details["style"]
+        except KeyError as missing:
+            raise ToolError(f"Missing: {missing}")
+        write = self.notes.write if name == "write_note" else self.notes.change
+        return write(title, lines, style)
+
+    def _wait_for_ok(self):
+        if self.say:
+            self.say(ASK_FOR_OK)
+            self.said_something = True
+        if not self.hands.wait_for_your_ok():
+            raise Stopped(NO_OK)
 
     def _look_again(self):
         """A failed action may be half done, so Gemini must see the screen before it tries again."""
@@ -105,11 +160,17 @@ class GeminiWorker:
         except ToolError:
             return None
 
-    def _finish(self, words, reply):
-        # Remember what was said, but not every click and picture.
+    def _remember(self, words, reply):
+        """Remember what was said and done, but not every picture."""
+        if self.done_now:
+            reply += f"\n(Done so far: {'; '.join(self.done_now)})"
         self.turns.append([user_step(text_part(words)), model_step(reply)])
         self.turns = self.turns[-TURNS_TO_REMEMBER:]
-        return reply
+
+    def close(self):
+        if self.tools:
+            self.tools.close()
+            self.tools = None
 
 
 def result_step(call, message, picture=None):

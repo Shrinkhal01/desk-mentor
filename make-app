@@ -40,6 +40,7 @@ plutil -replace CFBundleIdentifier -string "in.shrinkhal.desk-mentor" "$INFO"
 plutil -replace CFBundleName -string "desk-mentor" "$INFO"
 plutil -replace LSUIElement -bool true "$INFO"
 plutil -replace NSMicrophoneUsageDescription -string "So you can talk to your mentor." "$INFO"
+plutil -replace NSAppleEventsUsageDescription -string "So your mentor can write notes for you." "$INFO"
 plutil -remove CFBundleIconName "$INFO" 2>/dev/null
 plutil -replace CFBundleIconFile -string "desk-mentor" "$INFO"
 cp assets/desk-mentor.icns "$APP/Contents/Resources/desk-mentor.icns"

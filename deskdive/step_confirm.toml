@@ -3,3 +3,8 @@ version = 1
 
 [control]
 execution_mode = "step_confirm"
+pacing = "fast"  # move the mouse without long pauses
+
+[ui]
+# desk-mentor shows its own bar, so DeskDive shows only its Confirm card and its menu bar icon.
+hud_style = "tray-only"

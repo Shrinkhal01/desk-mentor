@@ -1,9 +1,10 @@
 """WINDOW: what you see. A small bar at the top, a panel to type in, and the start window."""
 
 import time
+from functools import lru_cache
 
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QFontDatabase, QPainter, QPen
 from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QRadioButton, QTextBrowser, QVBoxLayout, QWidget)
 
@@ -17,19 +18,20 @@ STATE_WORDS = {
 }
 BAR_WIDTH = 232
 WIDE_BAR = 400
+ROOM_FOR_DESKDIVE = 62     # DeskDive has its own small bar at the top, so ours goes under it
 OK_SECONDS = 6
 KEEP_TEXT_SECONDS = 14     # when it speaks
 KEEP_LONGER_SECONDS = 40   # when you must read
 
 LOOK = """
-* { font-family: "Ubuntu", "Ubuntu Sans", "Helvetica Neue", "DejaVu Sans"; font-size: 14px;
+* { font-family: TEXT_FONT; font-size: 14px;
     color: #F2F2F2; }
 QWidget#panel, QWidget#start { background: #1E1E1E; }
 QLabel { background: transparent; }
 QLabel#title { font-size: 18px; font-weight: 600; }
 QLabel#quiet { color: #C5C5C5; font-size: 13px; }
 QLabel#code { background: #171717; border: 1px solid #3A3A3A; border-radius: 3px; padding: 7px;
-    color: #F4B69C; font-family: "Ubuntu Mono", "JetBrains Mono", "Menlo", "DejaVu Sans Mono"; }
+    color: #F4B69C; font-family: CODE_FONT; }
 QTextBrowser, QLineEdit { background: #171717; border: 1px solid #3A3A3A; border-radius: 3px;
     padding: 7px; selection-background-color: #77216F; }
 QLineEdit:focus { border-color: #E95420; }
@@ -49,6 +51,20 @@ QRadioButton::indicator { width: 13px; height: 13px; border-radius: 7px;
 QRadioButton::indicator:checked { border: 4px solid #E95420; width: 7px; height: 7px;
     background: #F2F2F2; }
 """
+
+TEXT_FONTS = ["Ubuntu", "Ubuntu Sans", "Helvetica Neue", "DejaVu Sans"]
+CODE_FONTS = ["Ubuntu Mono", "JetBrains Mono", "Menlo", "DejaVu Sans Mono"]
+
+
+@lru_cache(maxsize=1)
+def make_look():
+    """Use the first font that this computer has. Asking for a missing font takes time."""
+    installed = set(QFontDatabase.families())
+
+    def first(fonts):
+        return next((f'"{font}"' for font in fonts if font in installed), "sans-serif")
+
+    return LOOK.replace("TEXT_FONT", first(TEXT_FONTS)).replace("CODE_FONT", first(CODE_FONTS))
 
 
 class Logo(QWidget):
@@ -102,11 +118,12 @@ class Bar(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)
-        self.setStyleSheet(LOOK)
+        self.setStyleSheet(make_look())
 
         self.state = "off"
         self.eyes_closed = False
         self.it_speaks = True
+        self.hands_are_on = False
         self.ok_until = 0
         self.pressed_at = None
         self.dragged = False
@@ -192,7 +209,8 @@ class Bar(QWidget):
 
     def go_home(self):
         screen = self.screen().availableGeometry()
-        self.center = QPoint(screen.center().x(), screen.top() + 6)
+        room = ROOM_FOR_DESKDIVE if self.hands_are_on else 0
+        self.center = QPoint(screen.center().x(), screen.top() + 6 + room)
 
     def tick(self):
         if self.ok_until and time.monotonic() > self.ok_until:
@@ -254,7 +272,7 @@ class Panel(QWidget):
         self.setObjectName("panel")
         self.setAttribute(Qt.WA_StyledBackground)
         self.setWindowTitle("desk-mentor")
-        self.setStyleSheet(LOOK)
+        self.setStyleSheet(make_look())
         self.resize(430, 400)
 
         self.history = QTextBrowser()
@@ -285,10 +303,12 @@ class Panel(QWidget):
             self.line.clear()
 
     def change_eyes(self):
+        self.eyes_button.setEnabled(False)  # until it is done, so a double click counts once
         self.sent.emit("open your eyes" if self.eyes_closed else "close your eyes")
 
     def set_eyes_closed(self, closed):
         self.eyes_closed = closed
+        self.eyes_button.setEnabled(True)
         self.eyes_button.setText("Open your eyes" if closed else "Close your eyes")
 
     def add(self, who, text):
@@ -323,7 +343,7 @@ class StartWindow(QWidget):
         self.setObjectName("start")
         self.setAttribute(Qt.WA_StyledBackground)
         self.setWindowTitle("desk-mentor")
-        self.setStyleSheet(LOOK)
+        self.setStyleSheet(make_look())
         self.setFixedWidth(470)
 
         everything = QVBoxLayout(self)

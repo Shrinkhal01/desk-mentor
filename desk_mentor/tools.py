@@ -9,15 +9,17 @@ import subprocess
 import threading
 import time
 
-from . import status
-from .errors import MentorError
+from .errors import MentorError, ToolError
 
 PICTURE_SIZE = [1600, 1600]
-ANSWER_SECONDS = 300      # long, because a Confirm card waits for you
-HINT_SECONDS = 4          # after this long, a Confirm card is probably open
-SCREEN_CHANGES_SECONDS = 0.7
+ANSWER_SECONDS = 60
+SCREEN_CHANGES_SECONDS = 0.5  # after a click, a scroll or a drag
+TYPING_SECONDS = 0.2          # typing changes the screen at once
 APP_OPENS_SECONDS = 2.5
 LONGEST_WAIT_SECONDS = 10
+STALE = "Stale observation"
+NOTE_TOOLS = ("write_note", "change_note")
+MOUSE_TOOLS = ("click", "double_click", "right_click", "scroll")
 
 
 def tool(name, description, **properties):
@@ -42,6 +44,15 @@ def text(description):
     return {"type": "string", "description": description}
 
 
+def note_tool(name, description):
+    return tool(name, description,
+                title=text("A short title"),
+                lines={"type": "array", "items": {"type": "string"},
+                       "description": "One text for each line or list item"},
+                style={"type": "string", "enum": ["bullets", "numbers", "plain"],
+                       "description": "bullets for a list"})
+
+
 X = number("From 0 (left edge) to 1000 (right edge) of the picture")
 Y = number("From 0 (top edge) to 1000 (bottom edge) of the picture")
 
@@ -54,13 +65,19 @@ TOOLS = [
     tool("click", "Click once at this place.", x=X, y=Y),
     tool("double_click", "Click twice at this place.", x=X, y=Y),
     tool("right_click", "Open the menu at this place.", x=X, y=Y),
-    tool("type_text", "Type text where the cursor is.", text=text("The text to type")),
+    tool("type_text", "Type text where the cursor is. Put all lines in one text, with \\n between "
+         "them, because the user must confirm each text or key that starts a new line.",
+         text=text("The text to type")),
     tool("press_keys", "Press one key, or several keys together.",
          keys={"type": "array", "items": {"type": "string"},
                "description": 'Such as ["cmd", "n"] or ["enter"]'}),
     tool("scroll", "Scroll at this place.", x=X, y=Y,
          amount=number("Positive goes down, negative goes up. 5 is a small scroll")),
     tool("drag", "Drag from one place to another.", from_x=X, from_y=Y, to_x=X, to_y=Y),
+    note_tool("write_note", "Make a new note in the Notes app. Always use this for notes and "
+              "lists in Notes. It needs no clicks and no typing."),
+    note_tool("change_note", "Write the last note again, with new content. Give the whole note, "
+              "not only the new part. Only for a note that you made with write_note."),
     tool("wait", "Wait for something to load.", seconds=number("From 1 to 10")),
 ]
 
@@ -112,8 +129,33 @@ def describe(name, details):
     """Say in a few words what is happening now."""
     if name == "look":
         return "looking at the screen"
-    values = ", ".join(str(value)[:60] for value in details.values())
-    return f"{name.replace('_', ' ')}: {values}"
+    if name in NOTE_TOOLS:
+        return f"writing the note: {details.get('title', '')}"
+    values = ", ".join(str(value) for value in details.values())
+    return f"{name.replace('_', ' ')}: {' '.join(values.split())[:60]}"
+
+
+def is_waiting_for_ok(answer):
+    for part in answer.get("content", []):
+        try:
+            if json.loads(part.get("text", "")).get("status") == "reviewing":
+                return True
+        except (ValueError, AttributeError):
+            continue
+    return False
+
+
+def seconds_to_wait(name):
+    """How long the screen needs before a new picture is useful."""
+    if name in ("open_app", "open_website"):
+        return APP_OPENS_SECONDS
+    if name in ("type_text", "press_keys"):
+        return TYPING_SECONDS
+    return SCREEN_CHANGES_SECONDS
+
+
+class DeskDiveStopped(MentorError):
+    """DeskDive crashed, or somebody closed it."""
 
 
 class DeskDiveTools:
@@ -139,28 +181,41 @@ class DeskDiveTools:
     def do(self, name, details):
         """Do one action. Raise ToolError if it did not work.
 
-        DeskDive may answer "reviewing". Then nothing has happened yet, and it waits for you.
-        The worker asks hands.wait_for_your_ok() after each action.
+        Return True if DeskDive answers "reviewing". Then nothing has happened yet, because it
+        shows its Confirm card and waits for you.
         """
         if name == "look":
-            return
+            return False
         if name == "wait":
             time.sleep(min(max(int(details["seconds"]), 1), LONGEST_WAIT_SECONDS))
-            return
+            return False
         try:
             request = to_deskdive(name, details)
         except (KeyError, TypeError, ValueError) as error:
             raise ToolError(f"Wrong tool or missing details: {error}")
 
-        self._call("desktop_act", request)
-        opens_something = name in ("open_app", "open_website")
-        time.sleep(APP_OPENS_SECONDS if opens_something else SCREEN_CHANGES_SECONDS)
+        if name in MOUSE_TOOLS:
+            request["post_action"] = "client_managed"  # we look at the result ourselves
+        try:
+            answer = self._call("desktop_act", request)
+        except ToolError as error:
+            if STALE not in str(error):
+                raise
+            self.look()  # DeskDive wants a new look at the screen first. Nothing was done yet.
+            answer = self._call("desktop_act", request)
+        if is_waiting_for_ok(answer):
+            return True
+        time.sleep(seconds_to_wait(name))
+        return False
 
     def close(self):
         self.process.kill()
         self.process.wait()
-        self.process.stdin.close()
         self.process.stdout.close()
+        try:
+            self.process.stdin.close()
+        except BrokenPipeError:
+            pass  # DeskDive had already stopped
 
     def _call(self, name, arguments):
         answer = self._send("tools/call", {"name": name, "arguments": arguments})
@@ -173,9 +228,7 @@ class DeskDiveTools:
         self.last_id += 1
         message = {"jsonrpc": "2.0", "id": self.last_id,
                    "method": method, "params": parameters}
-        hint = threading.Timer(HINT_SECONDS, show_confirm_hint)
         alarm = threading.Timer(ANSWER_SECONDS, self.process.kill)
-        hint.start()
         alarm.start()
         try:
             self.process.stdin.write(json.dumps(message) + "\n")
@@ -184,20 +237,11 @@ class DeskDiveTools:
         except BrokenPipeError:
             line = ""
         finally:
-            hint.cancel()
             alarm.cancel()
 
         if not line:
-            raise MentorError("DeskDive stopped. Start desk-mentor again.")
+            raise DeskDiveStopped("DeskDive stopped. Start desk-mentor again.")
         answer = json.loads(line)
         if "error" in answer:
             raise ToolError(str(answer["error"].get("message"))[:500])
         return answer["result"]
-
-
-class ToolError(Exception):
-    """One action failed. Gemini is told why, so it can try another way."""
-
-
-def show_confirm_hint():
-    status.note("DeskDive may need your OK. Look for its card, then click Confirm or Cancel.")

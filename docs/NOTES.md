@@ -46,9 +46,28 @@ Remember the parts: **EEBVH** = "**E**very **E**lephant **B**rings **V**egetable
 - Gemini cannot click by itself. It answers with a **function call** like `click(x=250, y=500)`, and our code does it.
 - Gemini counts from 0 to 1000 and DeskDive from 0 to 1, so 250 becomes 0.25.
 - Only the **2 newest pictures** are sent, **because** every picture is paid for again in each round.
-- DeskDive can answer **"reviewing"**. This means "I wait for the user", **not** "done". We wait up to 90 seconds for your click.
+- DeskDive can answer **"reviewing"**. This means "I wait for the user", **not** "done". The card closes after 10 seconds, and a click or key anywhere else also closes it.
 - After a failed action, Gemini gets a **new picture**, **because** half of the letters may already be typed. **Example:** "mi" + "milk" became "mimilk".
 - It stops after **40 rounds**, **because** a confused AI must not click for ever.
+
+## Notes (`notes.py`)
+- **Picture it:** the old way was a robot that types a letter key by key while a guard checks every Enter. The new way puts the finished letter in the mailbox.
+- A list needs **Enter**, and DeskDive asks before every Enter. So 3 items took 8 actions and 3 cards. Now it is **1 action and no card**.
+- We use **AppleScript**, the official way to talk to Mac apps.
+- The text goes in as an **argument**, not as a part of the script, **because** text with quotes in it could otherwise become a command (**injection**).
+- Before it changes a note, it reads it again, **because** you may have edited it.
+
+## Speed: what cost the most
+| Part | Before | After | How |
+|---|---|---|---|
+| A list in Notes | never finished | 1.6 s in the test | one direct action |
+| First answer when a model is busy | 3.6 s lost | 0.5 s | ask the next model at once |
+| One click | 1.1 s | 0.7 s | no second check, faster mouse |
+| Question to Gemini | 163 KB | 96 KB | only the newest picture |
+| Memory with the voice | 938 MB | 654 MB | the dictionary stays on the disk |
+| Work for screenshots | 8.7% | 3.9% | JPEG, and fewer looks when you do nothing |
+
+These numbers are from the test computer. A Mac has other numbers.
 
 ## Live teacher (`watcher.py`)
 - **Picture it:** a teacher standing behind your chair. He looks at your notebook only when you put the pen down.
@@ -94,7 +113,7 @@ Remember the parts: **EEBVH** = "**E**very **E**lephant **B**rings **V**egetable
 2. `ears.py`, the `SpeechCatcher` class
 3. `gemini_brain.py`, then `claude_brain.py`
 4. `watcher.py`, the `ChangeDetector` class
-5. `live_reply.py`, then `app.py`
+5. `notes.py`, then `live_reply.py`, then `app.py`
 6. `gemini_worker.py`, the `think` loop, then `tools.py` and `hands.py`
 
 **Write again from memory:** `loudness()`, then `SpeechCatcher.add()`, then `Session.run()`.

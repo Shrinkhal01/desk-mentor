@@ -1,3 +1,4 @@
+import io
 import threading
 import time
 
@@ -9,6 +10,7 @@ from desk_mentor.check import check_teacher
 from desk_mentor.claude_brain import MOST_PICTURES, ClaudeBrain
 from desk_mentor.ears import BLOCK_SIZE, SAMPLE_RATE, SpeechCatcher, sounds_like_voice
 from desk_mentor.errors import MentorError
+from desk_mentor.eyes import Photo
 from desk_mentor.gemini_brain import GeminiBrain
 from desk_mentor.session import Session
 from desk_mentor.watcher import ChangeDetector, Hint, Watcher, make_small, read_answer
@@ -27,10 +29,16 @@ def screen(code, cursor=False):
     return photo
 
 
+def as_photo(picture, hidden_areas=()):
+    file = io.BytesIO()
+    picture.save(file, "JPEG", quality=92)
+    return Photo(file.getvalue(), hidden_areas)
+
+
 def times_checked(frames):
     """frames is a list of (seconds, photo). Returns the seconds when the AI was asked."""
     detector = ChangeDetector(2, 10)
-    return [second for second, photo in frames if detector.add(make_small(photo), second)]
+    return [second for second, photo in frames if detector.add(make_small(as_photo(photo)), second)]
 
 
 def test_a_still_screen_with_a_blinking_cursor_costs_nothing():
@@ -68,11 +76,10 @@ def test_reads_the_answer(answer, hint):
 
 class Eyes:
     open = True
-    hidden_areas = []
     text = "start"
 
     def take_photo(self):
-        return screen(self.text)
+        return as_photo(screen(self.text))
 
     def encode(self, photo):
         return "PICTURE"
@@ -170,7 +177,7 @@ def test_our_own_ok_line_does_not_cause_another_look(capsys, monkeypatch):
             shown.append(capsys.readouterr().out)
             photo = screen(self.text)
             ImageDraw.Draw(photo).text((1800, 1500), "".join(shown), fill="black", font_size=28)
-            return photo
+            return as_photo(photo)
 
     eyes = EyesOnTerminal()
     watcher = Watcher(eyes, Brain("OK"), SETTINGS)
@@ -268,10 +275,7 @@ def test_our_window_does_not_count_but_code_next_to_it_does():
         def take_photo(self):
             photo = screen("")
             ImageDraw.Draw(photo).text((1500, 300), self.text, fill="black", font_size=28)
-            box = [int(part * size) for part, size in zip(self.window, photo.size * 2)]
-            photo.paste((128, 128, 128), box)
-            self.hidden_areas = [self.window]
-            return photo
+            return as_photo(photo, [self.window])
 
     eyes = EyesWithWindow()
     watcher = Watcher(eyes, Brain("OK"), SETTINGS)
@@ -288,3 +292,23 @@ def test_our_window_does_not_count_but_code_next_to_it_does():
     for second in range(60, 80):
         watcher.look_once(second)
     assert watcher.checks_done == 1
+
+
+def test_it_looks_less_often_when_you_do_nothing():
+    looks = []
+
+    class CountingEyes(Eyes):
+        def take_photo(self):
+            looks.append(1)
+            return super().take_photo()
+
+    eyes = CountingEyes()
+    watcher = Watcher(eyes, Brain("OK"), SETTINGS)
+    watcher.seconds_since_input = lambda: 60
+    for second in range(60):
+        watcher.look_once(second)
+    assert len(looks) == 6
+    watcher.seconds_since_input = lambda: 0
+    for second in range(60, 70):
+        watcher.look_once(second)
+    assert len(looks) == 16
