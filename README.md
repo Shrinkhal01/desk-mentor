@@ -2,7 +2,7 @@
 
 # desk-mentor
 
-**Version 1.2.0** · [What is new](CHANGELOG.md) · [What comes next](docs/ROADMAP.md) · [How versions are made](docs/VERSIONS.md)
+**Version 1.2.1** · [What is new](CHANGELOG.md) · [What comes next](docs/ROADMAP.md) · [How versions are made](docs/VERSIONS.md)
 
 An AI helper for your Mac. Tell it what you want, by voice or text, and it **does the work**: it opens apps, clicks and types while you watch. It can also be your **live teacher**: it watches you code, stays quiet while you do well, and gives you a hint when you make a mistake.
 
@@ -61,7 +61,8 @@ The app opens in the background, and you can close the Terminal window. You see 
 Other things to know:
 
 - Drag the eye to another place. It remembers it.
-- Rest the mouse on the eye and click **Type** to write and to read the conversation.
+- **To type**, rest the mouse on the eye and click **Type**. One slim bar opens, and it closes when you press Return or Escape. If you chose to type in this session, the bar comes when it is your turn, and a click on the eye opens it.
+- The whole conversation is in `run/log.txt`. Right click the eye and choose **Show what was said**.
 - Speak normally, then stop. It starts to answer while it is still thinking about the rest.
 - Say **"close your eyes"** to stop only the pictures.
 - When it only guides you, say **"done"** after each step.
@@ -121,10 +122,10 @@ Choose **Gemini** or **Claude**, then **Do the work for me on this Mac**. Say th
 
 | You want to | Do this |
 |---|---|
-| Pause it | Touch the mouse or keyboard while it works. Your next request starts it again |
+| Pause it | Touch the mouse or keyboard while it works. Then click **Continue** when it may go on |
 | Start a task | Ask, then let go of the mouse. If your hand still moves it, it waits up to 10 seconds |
 | Stop it | Press **Escape twice**. It stays stopped until you say **"continue"** |
-| Allow a risky action | A card opens at the top. Read it, then click **Confirm within 10 seconds**. Do not click or type anywhere else, because that cancels it. If it closes, say **"continue"**. The AI is not allowed to click it |
+| Allow a risky action | A card opens at the top. Read it, then click **Confirm within 10 seconds**. Moving the mouse is fine, but a click or a key somewhere else cancels it. After Confirm the work goes on by itself. The AI is not allowed to click it |
 
 **Things that happen at once, without the AI** (about half a second, and free):
 
@@ -168,7 +169,8 @@ You can say more in the same sentence: "Open Notes **and write milk, eggs and ri
 | Reading code | `speakable.py` | Turns `i <= n` into "i less than or equal to n" |
 | Quick lane | `quick.py` | Does simple things without the AI, also while you are still talking |
 | **H**ands | `hands.py`, `tools.py`, `gemini_worker.py` | Clicks and types through DeskDive |
-| Notes | `notes.py`, `notes_server.py` | Writes into the Notes app directly |
+| Notes | `notes.py` | Writes into the Notes app directly |
+| Claude's tools | `claude_tools.py`, `relay.py` | Every click of Claude goes through here, so it can wait for your Confirm |
 
 The AI's instructions are in `teacher.md` (live teacher), `guide.md` (only guide) and `hands.md` (do the work). Models, voice and microphone are in `settings.toml`. You can edit both.
 

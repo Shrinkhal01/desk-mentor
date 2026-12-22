@@ -36,6 +36,9 @@ elif arguments == ["mcp"]:
         state = file.read_text().split()[0]
         if request["method"] == "initialize":
             answer["result"] = {}
+        elif request["method"] == "tools/list":
+            names = ["desktop_observe", "desktop_act", "session_status", "session_resume"]
+            answer["result"] = {"tools": [{"name": name} for name in names]}
         elif state != "ready" and not (state == "reviewing" and name == "desktop_observe"):
             answer["error"] = {"code": 1, "message": f"session is currently {state}"}
         elif name == "desktop_observe":

@@ -9,8 +9,10 @@ import sys
 SHOW_ON_EVERY_DESKTOP = 1 << 0
 STAY_WHEN_DESKTOPS_CHANGE = 1 << 4
 SHOW_OVER_FULL_SCREEN_APPS = 1 << 8
-ABOVE_NORMAL_WINDOWS = 25
+ABOVE_NORMAL_WINDOWS = 24      # DeskDive's Confirm card is on 25, so it is always on top of us
 NO_DOCK_ICON = 1
+PANEL_THAT_DOES_NOT_ACTIVATE = 1 << 7
+EVEN_IF_ANOTHER_APP_IS_ACTIVE = 1 << 1
 
 
 def on_mac(action):
@@ -50,6 +52,24 @@ def float_everywhere(widget):
 
 
 @on_mac
+def take_keys(widget):
+    """Your keys go to this small window, but the app that you use stays the active one."""
+    import objc
+    window = objc.objc_object(c_void_p=int(widget.winId())).window()
+    window.setStyleMask_(window.styleMask() | PANEL_THAT_DOES_NOT_ACTIVATE)
+    window.makeKeyAndOrderFront_(None)
+
+
+@on_mac
+def give_keys_back():
+    """Your keys go to the app that you used before."""
+    from AppKit import NSApplication, NSWorkspace
+    yours = NSWorkspace.sharedWorkspace().menuBarOwningApplication()
+    if yours and NSApplication.sharedApplication().isActive():
+        yours.activateWithOptions_(EVEN_IF_ANOTHER_APP_IS_ACTIVE)
+
+
+@on_mac
 def let_clicks_through(widget, through):
     """While the AI works, its clicks must reach the app that is under our small window."""
     import objc
@@ -57,12 +77,18 @@ def let_clicks_through(widget, through):
     window.setIgnoresMouseEvents_(through)
 
 
+def can_see_input():
+    return sys.platform == "darwin" and seconds_since_input() is not None and _input_clock is not None
+
+
 ANY_INPUT = 0xFFFFFFFF
 _input_clock = None
 
 
 def seconds_since_input():
-    """How long ago you used the keyboard or the mouse. 0 when we cannot know it."""
+    """How long ago you used the keyboard or the mouse. 0 when we cannot know it.
+
+    can_see_input() tells if this number is real."""
     global _input_clock
     if sys.platform != "darwin":
         return 0.0

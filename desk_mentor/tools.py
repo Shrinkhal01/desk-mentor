@@ -210,6 +210,13 @@ class DeskDiveTools:
             "protocolVersion": "2025-06-18", "capabilities": {},
             "clientInfo": {"name": "desk-mentor", "version": "1"}})
 
+    def list_tools(self):
+        return self._send("tools/list", {})["tools"]
+
+    def use(self, name, arguments):
+        """Send it as it is, and return the whole answer."""
+        return self._send("tools/call", {"name": name, "arguments": arguments})
+
     def look(self):
         """Return a picture of the screen as base64 JPEG text."""
         answer = self._call("desktop_observe", {"max_size": PICTURE_SIZE})
@@ -281,7 +288,7 @@ class DeskDiveTools:
             pass  # DeskDive had already stopped
 
     def _call(self, name, arguments):
-        answer = self._send("tools/call", {"name": name, "arguments": arguments})
+        answer = self.use(name, arguments)
         if answer.get("isError"):
             words = [part.get("text", "") for part in answer.get("content", [])]
             raise ToolError(" ".join(words)[:500])

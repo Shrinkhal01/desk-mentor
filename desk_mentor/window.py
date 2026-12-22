@@ -1,13 +1,13 @@
-"""WINDOW: what you see. The eye with its card, a panel to type in, and the start window."""
+"""WINDOW: what you see. The eye with its label, the bar to type in, and the start window."""
 
 import time
 from functools import lru_cache
 
-from PySide6.QtCore import QObject, QPoint, QPropertyAnimation, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPropertyAnimation, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QCursor, QFontDatabase, QFontMetrics, QGuiApplication,
                            QPainter, QPen)
 from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-                               QRadioButton, QTextBrowser, QVBoxLayout, QWidget)
+                               QRadioButton, QVBoxLayout, QWidget)
 
 from .engine import BRAINS, JOBS, TALKS, Choices, privacy_text
 from .logo import WIDTH_FOR_HEIGHT, Pose, draw_eye
@@ -15,13 +15,14 @@ from .logo import WIDTH_FOR_HEIGHT, Pose, draw_eye
 STATE_WORDS = {
     "off": "Off", "preparing": "Getting ready", "listening": "Listening",
     "hearing": "I hear you", "watching": "Watching", "looking": "Checking your work",
-    "thinking": "Thinking", "speaking": "Speaking", "working": "Working",
+    "thinking": "Thinking", "speaking": "Speaking", "working": "Working, hands off please",
 }
 STOP_SIGN = "\u25a0"        # a small square: stop this answer, but not desk-mentor
 EYE_HEIGHT = 34
 EYE_ROOM = 6               # free space around the eye, for its soft shadow
 CARD_WIDTH = 330
 CARD_SIDE = 12
+BAR_HEIGHT = 34
 GOOD_SECONDS = 3           # how long it smiles when your code is fine
 KEEP_TEXT_SECONDS = 9      # when it speaks
 KEEP_LONGER_SECONDS = 30   # when you must read
@@ -37,15 +38,14 @@ RESTING_MILLISECONDS = 100
 LOOK = """
 * { font-family: TEXT_FONT; font-size: 14px;
     color: #F2F2F2; }
-QWidget#panel, QWidget#start { background: #1E1E1E; }
+QWidget#start { background: #1E1E1E; }
 QLabel { background: transparent; }
 QLabel#title { font-size: 18px; font-weight: 600; }
 QLabel#quiet { color: #C5C5C5; font-size: 13px; }
 QLabel#code { background: #171717; border: 1px solid #3A3A3A; border-radius: 3px; padding: 7px;
     color: #F4B69C; font-family: CODE_FONT; }
-QTextBrowser, QLineEdit { background: #171717; border: 1px solid #3A3A3A; border-radius: 3px;
-    padding: 7px; selection-background-color: #77216F; }
-QLineEdit:focus { border-color: #E95420; }
+QLineEdit#bar { background: transparent; border: none; padding: 0 11px; font-size: 13px;
+    selection-background-color: #77216F; }
 QPushButton { background: #2C2C2C; border: 1px solid #3A3A3A; border-radius: 3px;
     padding: 6px 12px; }
 QPushButton:hover { border-color: #E95420; }
@@ -57,10 +57,6 @@ QPushButton#first { background: transparent; border: none; padding: 1px 0; font-
     color: #E95420; font-weight: 600; }
 QPushButton#first:hover { color: #FF7E4D; }
 QPushButton#word:hover { color: #E95420; }
-QScrollBar:vertical { background: transparent; width: 8px; }
-QScrollBar::handle:vertical { background: #555555; border-radius: 4px; min-height: 24px; }
-QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
-QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QRadioButton { spacing: 9px; padding: 3px 0; }
 QRadioButton::indicator { width: 13px; height: 13px; border-radius: 7px;
     border: 1px solid #888888; background: #171717; }
@@ -81,6 +77,14 @@ def make_look():
         return next((f'"{font}"' for font in fonts if font in installed), "sans-serif")
 
     return LOOK.replace("TEXT_FONT", first(TEXT_FONTS)).replace("CODE_FONT", first(CODE_FONTS))
+
+
+def draw_box(painter, area, border):
+    """The same flat box for the label and for the bar."""
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(QPen(QColor(border), 1))
+    painter.setBrush(QColor("#1E1E1E"))
+    painter.drawRoundedRect(QRectF(area).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
 
 
 class Logo(QWidget):
@@ -116,6 +120,17 @@ class StopButton(QPushButton):
         painter.setBrush(QColor("#E95420" if self.underMouse() else "#C5C5C5"))
         painter.drawRoundedRect(QRectF(5.5, 5.5, 9, 9), 2, 2)
         painter.end()
+
+
+def place_under(window, eye, used=0):
+    """In the middle under the eye, or over it when there is no room. used is taken already."""
+    area = eye.screen().availableGeometry()
+    middle = eye.geometry().center().x() - window.width() // 2
+    x = min(max(middle, area.left() + 8), area.right() - window.width() - 8)
+    y = eye.geometry().bottom() + 4 + used
+    if y + window.height() > area.bottom():
+        y = eye.y() - window.height() - 4 - used
+    window.move(x, y)
 
 
 class FloatingWindow(QWidget):
@@ -339,26 +354,19 @@ class Card(FloatingWindow):
         self.fade.setEndValue(float(strength))
         self.fade.start()
 
+    def finish_fade(self):
+        if self.fade.state() == QPropertyAnimation.Running:
+            self.fade.stop()
+            self.setWindowOpacity(self.fade.endValue())
+            self._after_fade()
+
     def _after_fade(self):
         if self.fade.endValue() == 0:
             self.hide()
 
-    def place_next_to(self, eye):
-        """In the middle under the eye, or over it when there is no room."""
-        area = eye.screen().availableGeometry()
-        middle = eye.geometry().center().x() - self.width() // 2
-        x = min(max(middle, area.left() + 8), area.right() - self.width() - 8)
-        y = eye.geometry().bottom() + 4
-        if y + self.height() > area.bottom():
-            y = eye.y() - self.height() - 4
-        self.move(x, y)
-
     def paintEvent(self, _event):
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(QColor("#3A3A3A"), 1))
-        painter.setBrush(QColor("#1E1E1E"))
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
+        draw_box(painter, self.rect(), "#3A3A3A")
         painter.end()
 
 
@@ -372,9 +380,11 @@ class Companion(QObject):
         super().__init__()
         self.eye = Eye()
         self.card = Card()
+        self.bar = TypeBar()
         self.card.pressed.connect(self.pressed)
         self.eye.changed.connect(self._eye_moved)
         self.card.changed.connect(self.changed)
+        self.bar.changed.connect(self.changed)
 
         self.state = "off"
         self.is_paused = False
@@ -385,6 +395,7 @@ class Companion(QObject):
         self.mouse_is_near = False
         self.near_since = None
         self.busy_until = 0.0     # until then the eye is bright
+        self.is_still = False
 
         self.hide_words = QTimer(self, singleShot=True)
         self.hide_words.timeout.connect(self.clear)
@@ -408,12 +419,31 @@ class Companion(QObject):
         """Nothing stays on the screen, and nothing uses the processor."""
         self.clock.stop()
         self.hide_words.stop()
+        self.bar.hide()
         self.card.fade.stop()
         self.card.hide()
         self.eye.hide()
 
     def windows(self):
-        return [window for window in (self.eye, self.card) if window.isVisible()]
+        return [window for window in (self.eye, self.card, self.bar) if window.isVisible()]
+
+    def stand_still(self, still):
+        """While DeskDive does a step, not one point of our windows may change."""
+        self.is_still = still
+        if still:
+            self.card.finish_fade()
+        else:
+            self.refresh()
+
+    def open_bar(self):
+        place_under(self.bar, self.eye)
+        self.bar.show()
+        self.refresh()
+
+    def close_bar(self):
+        if self.bar.isVisible():
+            self.bar.hide()
+            self.refresh()
 
     # ---- what it shows
 
@@ -446,6 +476,8 @@ class Companion(QObject):
 
     def label(self):
         """One short line about what it does, while it is busy or the mouse is near."""
+        if self.bar.isVisible() and not self.mouse_is_near:
+            return ""
         if self.is_paused:
             return "Paused" if self.mouse_is_near else ""
         if self.state in LABEL_STATES or self.mouse_is_near:
@@ -462,6 +494,8 @@ class Companion(QObject):
         return []
 
     def refresh(self):
+        if self.is_still:
+            return  # everything new is shown a moment later
         self.busy_until = time.monotonic() + SECONDS_BRIGHT
         self.eye.state = self.shown_state()
         self.eye.update()
@@ -471,15 +505,22 @@ class Companion(QObject):
         self.card.set_content(self.message or self.label(), self.code, self.button_names(),
                               can_stop and not self.choices, is_label=not self.message,
                               is_question=bool(self.choices))
-        self.card.place_next_to(self.eye)
+        self._place_all()
+
+    def _place_all(self):
+        """The bar is always directly under the eye, so it stays where you type."""
+        place_under(self.bar, self.eye)
+        place_under(self.card, self.eye, BAR_HEIGHT + 4 if self.bar.isVisible() else 0)
 
     def _eye_moved(self):
-        self.card.place_next_to(self.eye)
+        self._place_all()
         self.changed.emit()
 
     # ---- many times a second
 
     def tick(self):
+        if self.is_still:
+            return
         self._look_for_the_mouse()
         self.eye.set_level(0)
         is_moving = self.eye.move_on()
@@ -510,70 +551,57 @@ class Companion(QObject):
             self.refresh()
 
 
-class Panel(QWidget):
-    """Opens with the button Type. You can type here and read what was said."""
+class TypeBar(QWidget):
+    """One slim line to type in, and nothing else.
+
+    It opens under the eye and goes away as soon as you press Return or Escape.
+    """
 
     sent = Signal(str)
-    stop = Signal()
+    left = Signal()      # you do not want to type now
     changed = Signal()
 
     def __init__(self):
-        super().__init__(None, Qt.Window | Qt.WindowStaysOnTopHint)
-        self.setObjectName("panel")
-        self.setAttribute(Qt.WA_StyledBackground)
-        self.setWindowTitle("desk-mentor")
+        super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+                         | Qt.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)
         self.setStyleSheet(make_look())
-        self.resize(430, 400)
+        self.setFixedSize(CARD_WIDTH, BAR_HEIGHT)
 
-        self.history = QTextBrowser()
-        self.line = QLineEdit()
-        self.line.setPlaceholderText("Type to your mentor, then press Return")
+        self.line = QLineEdit(self)
+        self.line.setObjectName("bar")
+        self.line.setGeometry(1, 1, CARD_WIDTH - 2, BAR_HEIGHT - 2)
+        self.line.setPlaceholderText("Type, then press Return")
         self.line.returnPressed.connect(self.send_line)
-        self.eyes_button = QPushButton("Close your eyes")
-        self.eyes_button.clicked.connect(self.change_eyes)
-        self.eyes_closed = False
-        stop_button = QPushButton("Stop")
-        stop_button.clicked.connect(self.stop)
-
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.eyes_button)
-        buttons.addStretch(1)
-        buttons.addWidget(stop_button)
-        everything = QVBoxLayout(self)
-        everything.setContentsMargins(14, 14, 14, 14)
-        everything.setSpacing(10)
-        everything.addWidget(self.history, 1)
-        everything.addWidget(self.line)
-        everything.addLayout(buttons)
+        self.line.installEventFilter(self)
 
     def send_line(self):
         text = self.line.text().strip()
+        self.line.clear()
         if text:
             self.sent.emit(text)
+        else:
+            self.left.emit()
+
+    def eventFilter(self, _line, event):
+        if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape:
             self.line.clear()
+            self.left.emit()
+            return True
+        if event.type() in (QEvent.FocusIn, QEvent.FocusOut):
+            self.update()  # the border shows if your keys go here
+            if event.type() == QEvent.FocusOut and not self.line.text():
+                self.left.emit()  # you clicked into another app
+        return False
 
-    def change_eyes(self):
-        self.eyes_button.setEnabled(False)  # until it is done, so a double click counts once
-        self.sent.emit("open your eyes" if self.eyes_closed else "close your eyes")
-
-    def set_eyes_closed(self, closed):
-        self.eyes_closed = closed
-        self.eyes_button.setEnabled(True)
-        self.eyes_button.setText("Open your eyes" if closed else "Close your eyes")
-
-    def add(self, who, text):
-        """Add a line. Text from the AI is escaped, so it can never become a link or picture."""
-        safe = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        colors = {"You": "#C5C5C5", "Mentor": "#F2F2F2", "Code": "#F4B69C", "Note": "#FCE94F"}
-        if who == "Code":
-            safe = f"<code>{safe}</code>"
-        self.history.append(f'<p style="color:{colors[who]}">'
-                            f'<b style="color:#FF7E4D">{who}</b>&nbsp; {safe}</p>')
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        draw_box(painter, self.rect(), "#E95420" if self.line.hasFocus() else "#3A3A3A")
+        painter.end()
 
     def moveEvent(self, _event):
-        self.changed.emit()
-
-    def resizeEvent(self, _event):
         self.changed.emit()
 
     def showEvent(self, _event):

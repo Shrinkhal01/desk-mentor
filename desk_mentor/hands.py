@@ -11,18 +11,16 @@ import os
 import shutil
 import signal
 import subprocess
-import sys
 import time
+from contextlib import contextmanager
 
 from . import status as news
 from .errors import MentorError, ToolError
+from .mac import can_see_input, seconds_since_input
 from .settings import PROJECT_FOLDER
-from .tools import DeskDiveTools, describe
+from .tools import DeskDiveTools, describe, is_waiting_for_ok
 
 MODES = {"risky": "standard", "everything": "step_confirm"}
-
-# Claude gets these DeskDive tools and nothing else.
-TOOLS = ["desktop_observe", "desktop_act", "overlay_annotate", "session_status", "session_stop"]
 
 ANSWER_SECONDS = 10
 OK_CHECK_SECONDS = 0.3
@@ -37,6 +35,17 @@ PAUSED = {
                    "Say continue, and I'll try another way.",
 }
 TOUCHED = "I stopped because you used the mouse or the keyboard. Say continue, and I'll go on."
+SCREEN_CHANGED = "The screen changed while the card was open, so DeskDive refused the step."
+PAUSE_NOTES = {
+    "monitor_lost": "Paused, because DeskDive lost sight of your mouse and keyboard.",
+    "no_progress": "Paused, because nothing changed on the screen.",
+    "operator": "Paused, and the last step was not done.",
+    "expired": "I did not get your OK in 10 seconds, so this step was not done.",
+    "target_changed": SCREEN_CHANGED, "focus_changed": SCREEN_CHANGED,
+}
+TOUCHED_NOTE = "Paused, because you used the mouse or the keyboard."
+ASK_FOR_OK = "I need your OK for this step. Please click Confirm on the card."
+STILL_SECONDS = 0.5       # so long without the mouse and the keyboard means: you let go
 
 
 class Hands:
@@ -50,6 +59,9 @@ class Hands:
         self.we_started_it = False
         self.process_id = None
         self._quick_tools = None
+        self.claude_tools = None
+        self.say = None
+        self.has_asked = False
 
     def start(self):
         """Use the DeskDive that is already running, or start one."""
@@ -85,19 +97,40 @@ class Hands:
         status = self._status()
         return status["session"]["state"] if status else "off"
 
+    @contextmanager
+    def stand_still(self):
+        """Use it around every action.
+
+        When you click Confirm, DeskDive compares the screen with its last picture. If something
+        moved, it refuses your click, to be safe. So our own eye and label must not move.
+        """
+        news.stand_still()
+        try:
+            yield
+        finally:
+            news.move_again()
+
+    def needs_your_ok(self, answer):
+        """True if DeskDive shows its Confirm card now. Nothing has happened yet."""
+        return is_waiting_for_ok(answer)
+
     def wait_for_your_ok(self):
         """Wait while the Confirm card is open. Return True if you clicked Confirm.
 
         DeskDive closes the card after 10 seconds. It also closes when you click somewhere
         else or press a key. Then the session is paused, and nothing was done.
         """
-        news.tell("asking", "yes")  # our own bar hides, because the card opens at the same place
-        try:
-            while self.state() == "reviewing":
-                time.sleep(OK_CHECK_SECONDS)
-        finally:
-            news.tell("asking", "")
+        if self.say and not self.has_asked:  # once for each request is enough
+            self.has_asked = True
+            self.say(ASK_FOR_OK + "\n")
+        while self.state() in ("reviewing", "running"):
+            time.sleep(OK_CHECK_SECONDS)
         return not self.is_stopped()
+
+    def new_request(self, say):
+        """say tells you something at once, while the AI is still working."""
+        self.say = say
+        self.has_asked = False
 
     def is_stopped(self):
         """True if you touched the mouse or made an emergency stop."""
@@ -109,9 +142,32 @@ class Hands:
             self._quick_tools = DeskDiveTools(self.program)
         return self._quick_tools
 
-    def why_paused(self):
+    def pause_cause(self):
         status = self._status() or {"session": {}}
-        return PAUSED.get(status["session"].get("pause_cause"), TOUCHED)
+        cause = status["session"].get("pause_cause")
+        return str(cause["review"]) if isinstance(cause, dict) and "review" in cause else str(cause)
+
+    def why_paused(self):
+        """What it says."""
+        return PAUSED.get(self.pause_cause(), TOUCHED)
+
+    def pause_note(self):
+        """The short words next to the Continue button."""
+        return PAUSE_NOTES.get(self.pause_cause(), TOUCHED_NOTE)
+
+    def wait_until_you_let_go(self):
+        """You have just clicked or typed. The work must not begin while your hand still moves,
+        because then DeskDive would pause at once."""
+        start = time.monotonic()
+        told = False
+        while can_see_input() and seconds_since_input() < STILL_SECONDS:
+            waited = time.monotonic() - start
+            if waited > LET_GO_SECONDS:
+                return
+            if waited > 1.5 and not told:
+                news.note("Please let go of the mouse and the keyboard.")
+                told = True
+            time.sleep(0.05)
 
     def first_look(self, look):
         """Take the first picture for a new request. Return None if it stays paused.
@@ -144,6 +200,9 @@ class Hands:
         raise MentorError("DeskDive cannot continue yet. Move the mouse a little, and ask again.")
 
     def close(self):
+        if self.claude_tools:
+            self.claude_tools.close()
+            self.claude_tools = None
         if self._quick_tools:
             self._quick_tools.close()
             self._quick_tools = None
@@ -161,14 +220,13 @@ class Hands:
                 os.kill(self.process_id, signal.SIGKILL)
 
     def claude_options(self):
-        """The extra command line options that give Claude these tools."""
-        server = {"command": self.program, "args": ["mcp"]}
-        notes = {"command": sys.executable, "args": ["-m", "desk_mentor.notes_server"],
-                 "env": {"PYTHONPATH": str(PROJECT_FOLDER)}}
-        names = [f"mcp__deskdive__{tool}" for tool in TOOLS]
-        names += ["mcp__notes__write_note", "mcp__notes__change_note"]
-        servers = {"mcpServers": {"deskdive": server, "notes": notes}}
-        return ["--mcp-config", json.dumps(servers), "--allowedTools", ",".join(names)]
+        """The extra command line options that give Claude its tools, and nothing else."""
+        from .claude_tools import ClaudeTools
+        if self.claude_tools is None:
+            self.claude_tools = ClaudeTools(self)
+        servers = {"mcpServers": {"mentor": self.claude_tools.server()}}
+        return ["--mcp-config", json.dumps(servers),
+                "--allowedTools", ",".join(self.claude_tools.names())]
 
     def _status(self):
         result = self._run("session", "status", "--json")

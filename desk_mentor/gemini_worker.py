@@ -18,7 +18,6 @@ MOST_RESTARTS = 2  # of DeskDive, for one request
 TURNS_TO_REMEMBER = 10
 PICTURES_TO_KEEP = 1  # one is enough, and a smaller question gets a faster answer
 
-ASK_FOR_OK = "I need your OK for this step. Please click Confirm on the card. "
 NO_OK = ("I didn't get your OK, so I stopped. You have 10 seconds to click Confirm on the card. "
          "Say continue, and I'll ask again.")
 LET_GO = ("I can't start while the mouse is moving. Please let go of the mouse, "
@@ -68,6 +67,7 @@ class GeminiWorker:
     def think(self, words, _picture, on_piece=None):
         """Do what the user asked, and return a short report."""
         self.say = on_piece
+        self.hands.new_request(on_piece)
         self.said_something = False
         self.done_now = []
         self.must_end = False
@@ -172,8 +172,9 @@ class GeminiWorker:
             if name in NOTE_TOOLS:
                 message, picture = self._write_note(name, details), None
             else:
-                if self.tools.do(name, details, wait=not is_last):
-                    self._wait_for_ok()
+                with self.hands.stand_still():
+                    if self.tools.do(name, details, wait=not is_last):
+                        self._wait_for_ok()
                 # One new picture for each round is enough.
                 message = "Done. This is the screen now." if is_last else "Done."
                 picture = self.tools.look_when_calm(name) if is_last else None
@@ -203,9 +204,7 @@ class GeminiWorker:
         return message
 
     def _wait_for_ok(self):
-        if self.say:
-            self.say(ASK_FOR_OK)
-            self.said_something = True
+        self.said_something = self.said_something or self.say is not None
         if not self.hands.wait_for_your_ok():
             raise Stopped(NO_OK)
 

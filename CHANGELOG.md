@@ -6,6 +6,16 @@ What is new in each version. The numbers follow [Semantic Versioning](https://se
 - **MINOR** (1.1.0): something new, and everything old still works
 - **PATCH** (1.0.1): only repairs
 
+## [1.2.1] - 2026-12-23
+
+Repairs. Nothing covers your screen any more, and Confirm really works.
+
+- **The chat window is gone.** To type, one slim bar opens under the eye. It closes after Return ([#3](https://github.com/Shrinkhal01/desk-mentor/issues/3))
+- **Confirm was refused**, because our eye had moved while DeskDive's card was open. Now nothing of ours moves during a step ([#4](https://github.com/Shrinkhal01/desk-mentor/issues/4))
+- After Confirm, Claude goes on by itself
+- After a pause, one click on **Continue** goes on. No typing
+- It waits until you let go of the mouse before it begins
+
 ## [1.2.0] - 2026-12-23
 
 One look for everything, and a calm screen.
@@ -40,6 +50,7 @@ The first release.
 - **Repairs itself:** after lost internet, a lost microphone, or a crash of a helper
 - 185 tests
 
+[1.2.1]: https://github.com/Shrinkhal01/desk-mentor/releases/tag/v1.2.1
 [1.2.0]: https://github.com/Shrinkhal01/desk-mentor/releases/tag/v1.2.0
 [1.1.0]: https://github.com/Shrinkhal01/desk-mentor/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Shrinkhal01/desk-mentor/releases/tag/v1.0.0

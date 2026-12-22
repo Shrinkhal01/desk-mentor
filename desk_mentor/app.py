@@ -12,7 +12,8 @@ import sys
 import threading
 import traceback
 
-from PySide6.QtCore import QObject, QRect, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import hearing, mac, status
@@ -20,7 +21,7 @@ from .engine import BRAINS, JOBS, TALKS, Choices, privacy_text, run_session
 from .errors import LimitError, MentorError
 from .logo import app_icon, menu_bar_icon
 from .settings import PROJECT_FOLDER, load_settings
-from .window import (KEEP_LONGER_SECONDS, KEEP_TEXT_SECONDS, STOP_SIGN, Companion, Panel,
+from .window import (KEEP_LONGER_SECONDS, KEEP_TEXT_SECONDS, STOP_SIGN, Companion,
                      StartWindow)
 
 RUN_FOLDER = PROJECT_FOLDER / "run"          # not on GitHub
@@ -30,6 +31,9 @@ LOCK_FILE = RUN_FOLDER / "lock"
 SHOW_FILE = RUN_FOLDER / "show"              # a second start asks the first one to show itself
 SECONDS_TO_STOP = 6
 DOING_SECONDS = 3
+BUSY_STATES = ("thinking", "speaking")
+STILL_MILLISECONDS = 40
+BAR_WAITS_SECONDS = 10       # then an unused bar goes away. A click on the eye brings it back
 KEEP_SUBTITLE_SECONDS = 2.5  # you have already heard it
 
 
@@ -55,21 +59,23 @@ class App:
         self.code = []
         self.heard = ""       # the sentence that you hear right now
 
+        self.is_first_turn = self.is_your_turn = True
+        self.hide_bar_later = QTimer(singleShot=True)
+        self.hide_bar_later.timeout.connect(self.close_unused_bar)
+
         self.places = []
         self.forget_old_places = QTimer(singleShot=True)
         self.forget_old_places.timeout.connect(self.use_new_places)
 
         self.companion = Companion()
-        self.panel = Panel()
         self.start_window = StartWindow(read_last_choices())
         self.companion.pressed.connect(self.on_button)
         self.companion.changed.connect(self.tell_eyes_where_we_are)
-        self.companion.eye.clicked.connect(self.change_pause)
+        self.companion.eye.clicked.connect(self.on_eye_clicked)
         self.companion.eye.menu_wanted.connect(lambda place: self.menu.popup(place))
         self.companion.eye.dropped.connect(self.save_place)
-        self.panel.sent.connect(self.send)
-        self.panel.stop.connect(self.stop)
-        self.panel.changed.connect(self.tell_eyes_where_we_are)
+        self.companion.bar.sent.connect(self.send_typed)
+        self.companion.bar.left.connect(self.close_bar)
         self.start_window.started.connect(self.start)
         self.start_window.closed.connect(self.on_start_window_closed)
         self.make_menu()
@@ -82,7 +88,9 @@ class App:
         """The same menu opens from the menu bar, and with a right click on the eye."""
         self.menu = QMenu()
         self.pause_action = self.menu.addAction("Pause", self.change_pause)
-        self.type_action = self.menu.addAction("Type...", self.show_panel)
+        self.type_action = self.menu.addAction("Type...", self.open_bar)
+        self.eyes_action = self.menu.addAction("Close its eyes", self.change_eyes)
+        self.menu.addAction("Show what was said", self.show_log)
         self.menu.addAction("Change settings...", self.change_settings)
         self.menu.addAction("Move the eye to its corner", self.move_eye_home)
         self.menu.addSeparator()
@@ -97,6 +105,9 @@ class App:
         self.pause_action.setText("Go on" if status.paused.is_set() else "Pause")
         self.pause_action.setEnabled(self.is_running())
         self.type_action.setEnabled(self.is_running())
+        can_see = self.eyes is None or self.eyes.open
+        self.eyes_action.setText("Close its eyes" if can_see else "Open its eyes")
+        self.eyes_action.setEnabled(self.is_running())
 
     # ---- windows
 
@@ -107,15 +118,53 @@ class App:
         self.start_window.move(middle - self.start_window.rect().center())
         self.bring_up(self.start_window)
 
-    def show_panel(self):
-        if not self.panel.isVisible():
-            eye = self.companion.eye.geometry()
-            area = self.companion.eye.screen().availableGeometry()
-            left = min(max(eye.right() - self.panel.width(), area.left() + 8),
-                       area.right() - self.panel.width() - 8)
-            self.panel.move(left, min(eye.bottom() + 8, area.bottom() - self.panel.height() - 40))
-        self.bring_up(self.panel)
-        self.panel.line.setFocus()
+    # ---- typing
+
+    def you_type(self):
+        """True if you chose to type in this session, and not to speak."""
+        return self.choices is not None and not self.choices.you_speak
+
+    def open_bar(self, take_keys=True):
+        self.hide_bar_later.stop()
+        self.companion.open_bar()
+        mac.float_everywhere(self.companion.bar)
+        if take_keys:
+            mac.take_keys(self.companion.bar)
+            self.companion.bar.activateWindow()
+            self.companion.bar.line.setFocus()
+        else:
+            self.hide_bar_later.start(BAR_WAITS_SECONDS * 1000)
+
+    def close_bar(self):
+        if self.companion.bar.isVisible():
+            self.companion.close_bar()
+            mac.give_keys_back()
+
+    def close_unused_bar(self):
+        bar = self.companion.bar
+        if not bar.line.hasFocus() and not bar.line.text():
+            self.close_bar()
+
+    def send_typed(self, text):
+        self.close_bar()
+        self.companion.clear()
+        self.send(text)
+
+    def on_eye_clicked(self):
+        """When you speak, a click means pause. When you type, it opens the bar."""
+        if not self.you_type() or status.paused.is_set():
+            self.change_pause()
+        elif self.companion.bar.isVisible():
+            self.close_bar()
+        else:
+            self.open_bar()
+
+    def change_eyes(self):
+        self.send("close your eyes" if self.eyes and self.eyes.open else "open your eyes")
+
+    def show_log(self):
+        """The whole conversation is in this file. It is not on the screen all the time."""
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(RUN_FOLDER / "log.txt")))
 
     def bring_up(self, window):
         window.show()
@@ -153,8 +202,8 @@ class App:
             left, top = (x - whole.x()) / whole.width(), (y - whole.y()) / whole.height()
             return left, top, left + width / whole.width(), top + height / whole.height()
 
-        windows = self.companion.windows() + ([self.panel] if self.panel.isVisible() else [])
-        self.places = [part_of_screen(*window.frameGeometry().getRect()) for window in windows]
+        self.places = [part_of_screen(*window.frameGeometry().getRect())
+                       for window in self.companion.windows()]
         # The screen needs a moment to show the change, so hide the old place a little longer.
         self.eyes.our_windows = self.eyes.our_windows + self.places
         self.forget_old_places.start(400)
@@ -173,10 +222,10 @@ class App:
             return
         self.choices = choices
         self.start_window.hide()
-        self.panel.history.clear()
-        self.panel.set_eyes_closed(False)
+        self.is_first_turn = self.is_your_turn = True
         status.paused.clear()
         self.companion.set_paused(False)
+        self.companion.is_still = False
         self.companion.clear()
         self.companion.show(read_place())
         for window in (self.companion.eye, self.companion.card):
@@ -243,7 +292,6 @@ class App:
         """Everything disappears at once. The rest is cleaned up behind the scenes."""
         self.after_stop = after
         self.companion.hide()
-        self.panel.hide()
         if not self.is_running():
             self.on_ended("")
             return
@@ -257,7 +305,14 @@ class App:
 
     def on_button(self, name):
         if name == "Type":
-            self.show_panel()
+            self.open_bar()
+        elif name == "Continue":
+            self.companion.clear()
+            self.send("continue")
+        elif name == "Not now":
+            self.companion.clear()
+            if self.you_type():
+                self.open_bar()
         elif name in ("Pause", "Go on"):
             self.change_pause()
         elif name == STOP_SIGN:
@@ -281,6 +336,7 @@ class App:
             return
         if kind == "state":
             self.companion.set_state(text)
+            self.open_or_close_bar(text)
             for window in (self.companion.eye, self.companion.card):
                 mac.let_clicks_through(window, text == "working")
         elif kind == "doing":  # it began while you are still talking
@@ -289,14 +345,19 @@ class App:
             self.companion.set_step(text)
         elif kind == "level":
             self.companion.eye.set_level(float(text))
-        elif kind == "asking":
-            self.make_room_for_the_card(bool(text))
+        elif kind == "freeze":
+            self.companion.stand_still(bool(text))
+            if text:  # the screen needs a moment to show the last change
+                QTimer.singleShot(STILL_MILLISECONDS, status.windows_are_still.set)
+        elif kind == "touched":
+            self.is_your_turn = False  # first this one question, without the bar
+            self.companion.say(text, choices=["Continue", "Not now"])
         elif kind == "ok":
             self.companion.eye.show_good()
         elif kind == "eyes_ready":
             self.tell_eyes_where_we_are()
         elif kind == "you":
-            self.panel.add("You", text)
+            self.is_your_turn = True  # after the answer
             self.companion.clear()  # the old answer is finished
         elif kind == "mentor_starts":
             self.reply, self.code, self.heard = [], [], ""
@@ -311,14 +372,9 @@ class App:
             self.code.append(text)
             self.show_reply()
         elif kind == "mentor_ends":
-            self.panel.add("Mentor", " ".join(self.reply))
-            for line in self.code:
-                self.panel.add("Code", line)
             must_read = self.code or not self.choices.it_speaks
             self.show_reply(KEEP_LONGER_SECONDS if must_read else KEEP_SUBTITLE_SECONDS)
-            self.panel.set_eyes_closed(bool(self.eyes) and not self.eyes.open)
         elif kind == "note":
-            self.panel.add("Note", text)
             self.companion.say(text, seconds=KEEP_TEXT_SECONDS)
         elif kind == "ended":
             self.on_ended(text)
@@ -329,20 +385,21 @@ class App:
         words = self.heard if self.choices.it_speaks and self.heard else " ".join(self.reply)
         self.companion.say(words, "\n".join(self.code), seconds)
 
-    def make_room_for_the_card(self, is_open):
-        """DeskDive's Confirm card opens at the top in the middle. We must not cover it."""
-        area = self.companion.eye.screen().availableGeometry()
-        middle = QRect(area.center().x() - 360, area.top(), 720, 260)
-        if not is_open:
-            self.companion.show()
-        elif any(window.geometry().intersects(middle) for window in self.companion.windows()):
-            self.companion.hide()
+    def open_or_close_bar(self, state):
+        """When you type, the bar comes when it is your turn. It is never there while it works."""
+        bar = self.companion.bar
+        if state == "working" or (state in BUSY_STATES and not bar.line.text()):
+            self.close_bar()
+        elif state in ("listening", "watching") and self.you_type() and self.is_your_turn:
+            # Take the keys only at the start and after work on the Mac. Otherwise you may be
+            # typing in your own app right now.
+            self.open_bar(take_keys=self.is_first_turn or self.choices.job == "work")
+            self.is_your_turn = self.is_first_turn = False
 
     def on_ended(self, problem, answers=("Try again", "Settings", "Close")):
         was_stopping = self.stopping
         self.stopping = False
         self.work = self.eyes = self.brain = None
-        self.panel.hide()
         if problem and not was_stopping:
             self.companion.show()
             self.companion.say(problem, choices=answers, problem=True)

@@ -35,10 +35,13 @@ def app(tmp_path, monkeypatch):
     mentor.program = program
     mentor.closed = closed
     yield mentor
+    if mentor.is_running():  # let the pretend session end by itself
+        status.typed_lines.put(None)
+        mentor.work.join(2)
+        program.processEvents()
     status.paused.clear()
     mentor.companion.hide()
     mentor.watch_show_file.stop()
-    mentor.panel.hide()
     mentor.start_window.hide()
 
 
@@ -88,12 +91,10 @@ def test_only_the_eye_is_there_until_something_is_said(app, monkeypatch):
     assert companion.eye.isVisible() and not companion.card.isVisible()
     assert companion.eye.width() < 60 and companion.eye.height() < 50
 
-    app.panel.line.setText("hello")
-    app.panel.send_line()
+    app.send("hello")
     assert wait_until(app, lambda: companion.card.isVisible())
     assert companion.card.message.text() == "You said <b>hello</b>."
     assert companion.card.code.text() == "x = 1"
-    assert "You said <b>hello</b>." in app.panel.history.toPlainText()  # shown, not used as HTML
     companion.clear()
     assert wait_until(app, lambda: not companion.card.isVisible())
     app.stop()
@@ -141,6 +142,119 @@ def test_a_click_on_the_eye_pauses_and_goes_on(app, monkeypatch):
     assert app_file.read_place() == (eye.x(), eye.y())
     app.stop()
     assert wait_until(app, lambda: app.closed)
+
+
+TYPING = Choices("claude", "text", "work")
+
+
+def start_typing_session(app, monkeypatch):
+    pretend_session(monkeypatch, Brain(), Eyes({"max_side": 1600}))
+    app.start(TYPING)
+    assert wait_until(app, lambda: app.companion.bar.isVisible())
+    return app.companion.bar
+
+
+def test_typing_needs_only_one_slim_line(app, monkeypatch):
+    """Issue 3: a big chat window covered the screen, for you and for the AI."""
+    bar = start_typing_session(app, monkeypatch)
+    assert bar.height() < 40 and bar.width() <= 330
+    sent = []
+    monkeypatch.setattr(app, "send", sent.append)
+    bar.line.setText("  set an alarm ")
+    bar.line.returnPressed.emit()
+    assert sent == ["set an alarm"] and not bar.isVisible() and bar.line.text() == ""
+
+
+def test_nothing_covers_the_screen_while_it_works(app, monkeypatch):
+    bar = start_typing_session(app, monkeypatch)
+    app.on_message("state", "working")
+    assert not bar.isVisible()
+    app.on_message("step", "Clicking")
+    assert not bar.isVisible() and app.companion.card.height() < 40
+    app.on_message("state", "listening")
+    assert not bar.isVisible()  # not before it is your turn
+    app.on_message("you", "hello")
+    app.on_message("state", "working")
+    app.on_message("state", "listening")
+    assert bar.isVisible()
+
+
+def test_words_that_you_are_typing_are_never_lost(app, monkeypatch):
+    bar = start_typing_session(app, monkeypatch)
+    bar.line.setText("half a sent")
+    for state in ("looking", "watching", "speaking", "watching"):
+        app.on_message("state", state)
+        assert bar.isVisible() and bar.line.text() == "half a sent"
+
+
+def test_the_eye_opens_the_bar_when_you_type_and_escape_closes_it(app, monkeypatch):
+    from PySide6.QtGui import QKeyEvent
+    bar = start_typing_session(app, monkeypatch)
+    QApplication.sendEvent(bar.line, QKeyEvent(QEvent.KeyPress, Qt.Key_Escape, Qt.NoModifier))
+    assert not bar.isVisible()
+    app.on_eye_clicked()
+    assert bar.isVisible() and not status.paused.is_set()
+
+
+def test_an_unused_bar_goes_away(app, monkeypatch):
+    bar = start_typing_session(app, monkeypatch)
+    monkeypatch.setattr(bar.line, "hasFocus", lambda: False)
+    bar.line.setText("x")
+    app.close_unused_bar()
+    assert bar.isVisible()
+    bar.line.clear()
+    app.close_unused_bar()
+    assert not bar.isVisible()
+
+
+def test_nothing_of_ours_moves_while_a_step_runs(app, monkeypatch):
+    """Issue 4: DeskDive refused every Confirm, because our eye had moved in the meantime."""
+    pretend_session(monkeypatch, Brain(), Eyes({"max_side": 1600}))
+    app.start(TEACH)
+    assert wait_until(app, lambda: app.companion.state == "listening")
+    app.on_message("state", "working")
+    status.windows_are_still.clear()
+    app.on_message("freeze", "yes")
+    assert wait_until(app, status.windows_are_still.is_set)
+    companion = app.companion
+
+    def look():
+        eye, card = companion.eye, companion.card
+        return (eye.grab().toImage(), card.isVisible(), card.message.text(), card.geometry(),
+                eye.windowOpacity(), card.windowOpacity())
+    before = look()
+    app.on_message("step", "Clicking")
+    app.on_message("saying", "I need your OK.")
+    for _ in range(30):
+        companion.tick()
+        app.program.processEvents()
+        time.sleep(0.01)
+    assert look() == before
+    app.on_message("freeze", "")
+    assert companion.card.message.text() == "I need your OK."
+
+
+def test_after_a_pause_one_button_goes_on(app, monkeypatch):
+    pretend_session(monkeypatch, Brain(), Eyes({"max_side": 1600}))
+    app.start(TEACH)
+    assert wait_until(app, lambda: app.companion.eye.isVisible())
+    app.on_message("touched", "Paused, because you used the mouse or the keyboard.")
+    assert app.companion.card.names == ["Continue", "Not now"]
+    sent = []
+    monkeypatch.setattr(app, "send", sent.append)
+    app.on_button("Continue")
+    assert sent == ["continue"] and app.companion.choices == []
+
+
+def test_the_bar_does_not_compete_with_the_continue_button(app, monkeypatch):
+    bar = start_typing_session(app, monkeypatch)
+    app.on_message("you", "set an alarm")
+    app.on_message("state", "working")
+    app.on_message("touched", "Paused.")
+    app.on_message("state", "listening")
+    assert not bar.isVisible() and app.companion.card.names == ["Continue", "Not now"]
+    app.on_button("Not now")
+    assert bar.isVisible() and app.companion.choices == []
 
 
 def test_the_buttons_come_with_the_mouse(app):
@@ -307,7 +421,7 @@ def test_with_a_voice_you_read_only_what_you_hear(app, monkeypatch):
         app.on_message(kind, text)
     assert app.companion.card.message.text() == "Two."
     app.on_message("mentor_ends", "")
-    assert "One. Two." in app.panel.history.toPlainText()  # the whole answer is in the panel
+    assert app.reply == ["One.", "Two."]
     app.stop()
     assert wait_until(app, lambda: app.closed)
 
