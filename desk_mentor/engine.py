@@ -12,6 +12,7 @@ from .gemini_brain import GeminiBrain
 from .gemini_worker import GeminiWorker
 from .hands import Hands
 from .keyboard import wait_for_line
+from .quick import Quick
 from .session import Session
 from .settings import find_gemini_key, load_guide, load_hands_guide, load_teacher_guide
 from .voice import Voice
@@ -104,9 +105,11 @@ def run_session(choices, settings, on_start=None):
         brain.get_ready()  # it starts while the voice and the microphone get ready
         with ThreadPoolExecutor() as helpers:  # load the voice while the microphone gets ready
             voice = helpers.submit(Voice, gemini, settings["voice"]) if choices.it_speaks else None
-            get_words = make_listener(choices, gemini, settings, watcher)
+            # When you want to confirm every step, nothing may happen the quick way.
+            quick = Quick(hands, eyes) if hands and hands.mode == "standard" else None
+            get_words = make_listener(choices, gemini, settings, watcher, quick, brain)
         voice = voice.result() if voice else None
-        Session(get_words, eyes, brain, voice, hands, watcher).run()
+        Session(get_words, eyes, brain, voice, hands, watcher, quick).run()
     finally:
         if watcher:
             watcher.stop()
@@ -119,13 +122,17 @@ def run_session(choices, settings, on_start=None):
         status.set_state("off")
 
 
-def make_listener(choices, gemini, settings, watcher):
+def make_listener(choices, gemini, settings, watcher, quick=None, brain=None):
     """Return a function that waits for your next words."""
     if not choices.you_speak:
         return lambda: wait_for_line(watcher)
 
     ears = make_ears(gemini, settings["ears"])
     ears.watcher = watcher
+    if quick:
+        ears.on_first_words = quick.hear
+        ears.is_worth_hearing = quick.is_worth_hearing
+        ears.on_pause = getattr(brain, "look_early", None)
 
     def listen():
         if ears.teacher_is_watching():

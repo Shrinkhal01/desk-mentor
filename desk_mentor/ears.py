@@ -27,6 +27,8 @@ QUIETEST_SPEECH = 120         # loudness below this is never speech
 SPEECH_IS_LOUDER_BY = 3       # speech must be 3 times louder than the room
 HIGHEST_LIMIT = 1500          # normal speech always passes, even in a noisy room
 EARLY_SECONDS = 0.35          # start writing after this much silence, while we still wait
+FIRST_AHEAD_SECONDS = 1.1     # while you still talk, write down your first words after this
+AHEAD_EVERY_SECONDS = 0.5
 MINIMUM_SPEECH_SECONDS = 0.3  # shorter sounds are clicks and coughs
 KEEP_BEFORE_SECONDS = 0.4     # so the first word is not cut off
 LONGEST_SPEECH_SECONDS = 60
@@ -205,8 +207,11 @@ class Ears:
             else:
                 status.note("Your speech goes to Gemini, and its free limit is small. "
                             "To do it on this Mac, run once: ./start --get-ears")
-        self.early = None  # (the length of the sound, its words), written while we still wait
         self.helper = ThreadPoolExecutor(max_workers=1)
+        self.on_first_words = None  # a function(words, you_paused). True means: that is all
+        self.is_worth_hearing = lambda words: True
+        self.on_pause = None        # a function, called when you are probably finished
+        self._new_sentence()
         self.rest_state = "listening"
         self.watcher = None  # the live teacher, if you want one
 
@@ -228,7 +233,7 @@ class Ears:
             if typed:
                 return typed
             self.catcher.forget_sound()
-            self.early = None
+            self._new_sentence()
             self.catcher.ignore_typing = self.teacher_is_watching()
             self.rest_state = "watching" if self.teacher_is_watching() else "listening"
             status.set_state(self.rest_state)
@@ -291,8 +296,14 @@ class Ears:
             if hint:
                 return hint
         recording = self.catcher.add(block)
+        if self.whole_request:
+            if self.catcher.quiet_blocks:
+                return hearing.Spoken(self.whole_request)  # no need to wait for more silence
+            self.whole_request = ""  # you went on talking
         if self.writer and self.catcher.just_became_quiet():
             self._start_writing()
+        elif self.writer and self.on_first_words:
+            self._listen_ahead()
         self._show_hearing(block)
         if self.catcher.limit and not self.teacher_is_watching():
             show_bar(loudness(block), self.catcher.limit)
@@ -300,10 +311,39 @@ class Ears:
 
     def _start_writing(self):
         """You are quiet for a moment. If you say nothing more, the words are ready at once."""
-        if self.early:
-            self.early[1].cancel()
+        for older in (self.early and self.early[1], self.ahead):
+            if older:
+                older.cancel()
         sound = np.concatenate(self.catcher.recording)
-        self.early = (len(sound), self.helper.submit(self.writer.write_down, sound))
+        self.early = (len(sound), self.helper.submit(self._write_and_tell, sound, True))
+
+    def _listen_ahead(self):
+        """Write down your first words while you are still talking, so an app can open already."""
+        length = len(self.catcher.recording) * BLOCK_SECONDS
+        is_busy = self.ahead is not None and not self.ahead.done()
+        is_quiet = self.catcher.quiet_blocks > 0
+        if length < self.next_ahead or is_busy or is_quiet or not self.keep_hearing:
+            return
+        self.next_ahead = length + AHEAD_EVERY_SECONDS
+        sound = np.concatenate(self.catcher.recording)
+        self.ahead = self.helper.submit(self._write_and_tell, sound, False)
+
+    def _write_and_tell(self, sound, you_paused):
+        words = self.writer.write_down(sound)
+        if self.on_first_words and words:
+            if self.on_first_words(words, you_paused):
+                self.whole_request = words
+            elif you_paused and self.on_pause:
+                self.on_pause()
+            self.keep_hearing = self.is_worth_hearing(words)
+        return words
+
+    def _new_sentence(self):
+        self.early = None          # (the length of the sound, its words), written while we wait
+        self.ahead = None          # the same, but while you are still talking
+        self.next_ahead = FIRST_AHEAD_SECONDS
+        self.keep_hearing = True
+        self.whole_request = ""
 
     def _show_hearing(self, block):
         if self.catcher.recording:

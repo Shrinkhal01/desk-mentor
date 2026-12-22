@@ -20,7 +20,8 @@ from .engine import BRAINS, JOBS, TALKS, Choices, privacy_text, run_session
 from .errors import LimitError, MentorError
 from .logo import app_icon, menu_bar_icon
 from .settings import PROJECT_FOLDER, load_settings
-from .window import KEEP_LONGER_SECONDS, KEEP_TEXT_SECONDS, Companion, Panel, StartWindow
+from .window import (KEEP_LONGER_SECONDS, KEEP_TEXT_SECONDS, STOP_SIGN, Companion, Panel,
+                     StartWindow)
 
 RUN_FOLDER = PROJECT_FOLDER / "run"          # not on GitHub
 CHOICES_FILE = RUN_FOLDER / "choices.json"
@@ -28,6 +29,7 @@ PLACE_FILE = RUN_FOLDER / "place.json"
 LOCK_FILE = RUN_FOLDER / "lock"
 SHOW_FILE = RUN_FOLDER / "show"              # a second start asks the first one to show itself
 SECONDS_TO_STOP = 6
+DOING_SECONDS = 3
 
 
 class Messages(QObject):
@@ -222,6 +224,13 @@ class App:
         self.companion.clear()
         self.companion.set_paused(status.paused.is_set())
 
+    def stop_this_answer(self):
+        """You changed your mind. desk-mentor stays, and listens again."""
+        self.companion.clear()
+        self.send("")
+        if self.brain:
+            self.brain.interrupt()
+
     def change_settings(self):
         if self.is_running():
             self.stop("settings")
@@ -251,6 +260,8 @@ class App:
             self.change_pause()
         elif name == "Skip":
             self.send("")
+        elif name == STOP_SIGN:
+            self.stop_this_answer()
         elif name == "Try again":
             self.start(self.choices)
         elif name == "Use Claude":
@@ -267,6 +278,10 @@ class App:
             return
         if kind == "state":
             self.companion.set_state(text)
+            for window in (self.companion.eye, self.companion.card):
+                mac.let_clicks_through(window, text == "working")
+        elif kind == "doing":  # it began while you are still talking
+            self.companion.say(text, seconds=DOING_SECONDS)
         elif kind == "level":
             self.companion.eye.set_level(float(text))
         elif kind == "asking":
@@ -277,6 +292,7 @@ class App:
             self.tell_eyes_where_we_are()
         elif kind == "you":
             self.panel.add("You", text)
+            self.companion.clear()  # the old answer is finished
         elif kind == "mentor_starts":
             self.reply, self.code = [], []
         elif kind == "mentor":

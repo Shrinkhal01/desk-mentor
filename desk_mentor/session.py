@@ -56,13 +56,14 @@ def is_unclear(words):
 
 
 class Session:
-    def __init__(self, get_words, eyes, brain, voice, hands=None, watcher=None):
+    def __init__(self, get_words, eyes, brain, voice, hands=None, watcher=None, quick=None):
         self.get_words = get_words  # a function: listens to the mic, or reads the keyboard
         self.eyes = eyes
         self.brain = brain
         self.voice = voice          # None when you chose text only
         self.hands = hands          # None when it may only guide you
         self.watcher = watcher      # None unless you want a live teacher
+        self.quick = quick          # does simple things without the AI
         self.typed_early = ""       # words you typed while it was speaking
         self.it_asked = False       # its last sentence was a question
 
@@ -137,6 +138,13 @@ class Session:
 
         if self.hands and not self.hands_are_ready(command):
             return True
+
+        if self.quick:
+            report = self.quick.do(words)
+            if report:
+                status.note(f"{report}.")  # you see it happen, so it is not said aloud
+                return True
+            words += self.quick.tell_the_ai()
 
         # With hands, the brain takes its own pictures while it works.
         picture = None if self.hands else self.eyes.look()

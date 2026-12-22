@@ -6,6 +6,16 @@ What is new in each version. The numbers follow [Semantic Versioning](https://se
 - **MINOR** (1.1.0): something new, and everything old still works
 - **PATCH** (1.0.1): only repairs
 
+## [1.1.0] - 2026-12-23
+
+Faster. It begins while you are still talking.
+
+- **Quick lane:** "open Notes", "new tab", "scroll down", "search YouTube for..." and "type..." need no AI. They take about half a second and do not use your daily limit
+- **Early start:** in "Open Notes and write a list", Notes opens before you finish the sentence
+- **Less waiting:** no fixed 2.5 seconds after an app opens, the first picture is taken early, and a finished note needs no second question
+- **New place:** the eye is at the top in the middle, with a small label under it. The square stops only the current answer
+- While the AI works, its clicks pass through the eye
+
 ## [1.0.0] - 2026-12-23
 
 The first release.
@@ -19,4 +29,5 @@ The first release.
 - **Repairs itself:** after lost internet, a lost microphone, or a crash of a helper
 - 185 tests
 
+[1.1.0]: https://github.com/Shrinkhal01/desk-mentor/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Shrinkhal01/desk-mentor/releases/tag/v1.0.0

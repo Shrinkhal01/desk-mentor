@@ -76,7 +76,9 @@ class ClaudeBrain:
         try:
             return self._send_once(words, picture, on_piece)
         except ClaudeStopped:
-            if self.interrupted or self.got_answer or self.hands:
+            if self.interrupted:
+                return "I stopped."
+            if self.got_answer or self.hands:
                 raise  # with hands, some work may be done already, so you must decide
             return self._send_once(words, picture, on_piece)
 

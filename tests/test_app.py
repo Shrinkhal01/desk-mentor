@@ -182,7 +182,7 @@ def test_the_eyes_of_the_ai_do_not_see_our_windows(app, monkeypatch):
     app.start(TEACH)
     assert wait_until(app, lambda: len(eyes.our_windows) == 1)
     left, top, right, bottom = eyes.our_windows[0]
-    assert left > 0.8 and 0 <= top < bottom < 0.2  # the corner at the top right
+    assert left < 0.5 < right and 0 <= top < bottom < 0.2  # in the middle at the top
     app.stop()
     assert wait_until(app, lambda: app.closed)
 
@@ -260,3 +260,20 @@ def test_the_logo_changes_with_the_state():
     assert picture("watching", 4.9) == picture("off", 0) != awake  # it blinks
     assert picture("thinking", 1) != awake
     assert picture("speaking", 0.3) != picture("speaking", 0.6)    # the waves move
+
+
+def test_a_small_label_says_what_it_does_and_stops_only_this_answer(app, monkeypatch):
+    brain = Brain()
+    stopped = []
+    brain.interrupt = lambda: stopped.append(1)
+    pretend_session(monkeypatch, brain, Eyes({"max_side": 1600}))
+    app.start(TEACH)
+    assert wait_until(app, lambda: app.companion.state == "listening")
+    app.companion.set_state("thinking")
+    card = app.companion.card
+    assert wait_until(app, lambda: card.isVisible())
+    assert card.state.text() == "Thinking" and card.names == ["\u25a0"] and card.height() < 48
+    app.on_button("\u25a0")
+    assert stopped and app.is_running()
+    app.stop()
+    assert wait_until(app, lambda: app.closed)

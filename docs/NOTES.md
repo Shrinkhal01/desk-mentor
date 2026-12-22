@@ -114,6 +114,15 @@ These numbers are from the test computer. A Mac has other numbers.
 - A failed answer never ends it, **because** the internet may be back in a minute. Only ears that never work end it.
 - With hands on, one odd spoken word does nothing, **because** a cough was once heard as "k2" and typed. Typed words are always used, **because** they cannot be misheard.
 
+## The quick lane (`quick.py`)
+- **Picture it:** a supermarket. With one item you use the express till, not the long queue.
+- "Open Notes" needs no thinking, so no AI is asked. **Example from the test:** 3.3 seconds before, 0.5 seconds now.
+- **It begins while you talk:** every half second, Whisper writes down what you said so far. When the app's name is complete, it opens. **Example:** in "Open Notes and write...", Notes opened 2 seconds before the last word.
+- It waits with "photos", **because** you may be about to say "Photo Booth".
+- Only opening is done early, **because** a wrongly opened app does no harm. Typing and keys wait until you are finished.
+- The AI is told what is already done, **because** it would otherwise do it again.
+- Acronym **SKIP**: **S**imple things skip the AI, **K**nown names only, **I**f unsure ask the AI, **P**art one starts early.
+
 ## Repairing itself
 - **Picture it:** a car with a spare wheel. A flat tyre costs a minute, not the whole trip.
 - **Retry only what is safe.** A question to Claude is asked again after a crash. A click is **not**, **because** the first click may already have worked. **Example:** "send" twice = two mails.
@@ -128,7 +137,7 @@ These numbers are from the test computer. A Mac has other numbers.
 2. `ears.py`, the `SpeechCatcher` class
 3. `gemini_brain.py`, then `claude_brain.py`
 4. `watcher.py`, the `ChangeDetector` class
-5. `notes.py`, then `live_reply.py`, then `app.py`
+5. `quick.py`, then `notes.py`, `live_reply.py` and `app.py`
 6. `gemini_worker.py`, the `think` loop, then `tools.py` and `hands.py`
 
 **Write again from memory:** `loudness()`, then `SpeechCatcher.add()`, then `Session.run()`.

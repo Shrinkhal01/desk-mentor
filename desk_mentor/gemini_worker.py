@@ -3,6 +3,9 @@
 The loop: look -> Gemini picks an action -> do it -> look again -> ... -> finished.
 """
 
+import threading
+import time
+
 from . import status
 from .errors import MentorError, ToolError
 from .gemini import data_part, model_step, read_text, text_part, user_step
@@ -10,6 +13,7 @@ from .notes import Notes
 from .tools import NOTE_TOOLS, TOOLS, DeskDiveStopped, DeskDiveTools, describe
 
 MOST_ROUNDS = 40
+EARLY_IS_FRESH_SECONDS = 2
 MOST_RESTARTS = 2  # of DeskDive, for one request
 TURNS_TO_REMEMBER = 10
 PICTURES_TO_KEEP = 1  # one is enough, and a smaller question gets a faster answer
@@ -49,6 +53,9 @@ class GeminiWorker:
         self.said_something = False
         self.must_end = False
         self.restarts = 0
+        self.looking = threading.Lock()
+        self.note_report = ""  # set when the note was the last step
+        self.early = None  # (when, picture), taken while you finished your sentence
 
     def get_ready(self):
         """Connect to DeskDive before your first request, so the first action is faster."""
@@ -63,7 +70,9 @@ class GeminiWorker:
         self.say = on_piece
         self.said_something = False
         self.done_now = []
+        self.must_end = False
         self.restarts = 0
+        self.note_report = ""
         try:
             reply = self._work(words)
         except Stopped as reason:
@@ -95,6 +104,8 @@ class GeminiWorker:
             for call in calls:
                 is_last = call is calls[-1]
                 steps.append(self._do(call, is_last))
+            if self.note_report and len(calls) == 1:
+                return self.note_report  # Notes itself said that it is there. No need to ask again
         return TOO_LONG
 
     def _no_report(self):
@@ -103,7 +114,26 @@ class GeminiWorker:
             return "I did the steps, but I can't tell if it worked. Please have a look."
         return "I got an empty answer and did nothing. Please ask me again."
 
+    def look_early(self):
+        """You are probably finished with talking. So take the first picture now."""
+        with self.looking:
+            try:
+                if self.tools and self.hands.state() == "ready":
+                    self.early = (time.monotonic(), self.tools.look())
+            except (ToolError, MentorError):
+                self.early = None  # the normal way takes care of it
+
+    def _early_picture(self):
+        with self.looking:  # wait if it is just being taken
+            early, self.early = self.early, None
+        if early and time.monotonic() - early[0] < EARLY_IS_FRESH_SECONDS:
+            return early[1]
+        return None
+
     def _first_look(self):
+        picture = self._early_picture()
+        if picture:
+            return picture
         state = self.hands.state()
         if state == "reviewing" and not self.hands.wait_for_your_ok():
             raise Stopped(NO_OK)
@@ -142,11 +172,11 @@ class GeminiWorker:
             if name in NOTE_TOOLS:
                 message, picture = self._write_note(name, details), None
             else:
-                if self.tools.do(name, details):
+                if self.tools.do(name, details, wait=not is_last):
                     self._wait_for_ok()
                 # One new picture for each round is enough.
                 message = "Done. This is the screen now." if is_last else "Done."
-                picture = self.tools.look() if is_last else None
+                picture = self.tools.look_when_calm(name) if is_last else None
         except DeskDiveStopped:
             return result_step(call, CRASHED, self._start_deskdive_again())
         except ToolError as error:
@@ -167,7 +197,10 @@ class GeminiWorker:
         except KeyError as missing:
             raise ToolError(f"Missing: {missing}")
         write = self.notes.write if name == "write_note" else self.notes.change
-        return write(title, lines, style)
+        message = write(title, lines, style)
+        if details.get("nothing_left") is True:
+            self.note_report = f"Done. Your note {title} is in Notes."
+        return message
 
     def _wait_for_ok(self):
         if self.say:

@@ -4,10 +4,15 @@ Gemini says, for example: click, x=250, y=500.
 We send that to DeskDive, take a new picture, and give the picture back to Gemini.
 """
 
+import base64
+import io
 import json
 import subprocess
 import threading
 import time
+
+import numpy as np
+from PIL import Image
 
 from .errors import MentorError, ToolError
 
@@ -16,6 +21,10 @@ ANSWER_SECONDS = 60
 SCREEN_CHANGES_SECONDS = 0.5  # after a click, a scroll or a drag
 TYPING_SECONDS = 0.2          # typing changes the screen at once
 APP_OPENS_SECONDS = 2.5
+FIRST_LOOK_SECONDS = 0.4      # after an app opens, look again and again until it stands still
+LOOK_AGAIN_SECONDS = 0.15
+ALREADY_OPEN_SECONDS = 1.2    # nothing changes when the app was in front already
+SMALL_SIZE = (96, 60)
 LONGEST_WAIT_SECONDS = 10
 STALE = "Stale observation"
 NOTE_TOOLS = ("write_note", "change_note")
@@ -50,7 +59,9 @@ def note_tool(name, description):
                 lines={"type": "array", "items": {"type": "string"},
                        "description": "One text for each line or list item"},
                 style={"type": "string", "enum": ["bullets", "numbers", "plain"],
-                       "description": "bullets for a list"})
+                       "description": "bullets for a list"},
+                nothing_left={"type": "boolean", "description":
+                              "true if my whole request is done after this note"})
 
 
 X = number("From 0 (left edge) to 1000 (right edge) of the picture")
@@ -135,6 +146,22 @@ def describe(name, details):
     return f"{name.replace('_', ' ')}: {' '.join(values.split())[:60]}"
 
 
+def make_small(data):
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(data))) as picture:
+            picture.draft("L", SMALL_SIZE)
+            return np.asarray(picture.convert("L").resize(SMALL_SIZE), dtype=np.int16)
+    except (OSError, ValueError):
+        return None
+
+
+def is_same(one, two):
+    """A blinking cursor is still the same. A new window is not."""
+    if one is None or two is None:
+        return False
+    return np.count_nonzero(np.abs(one - two) > 12) < one.size * 0.01
+
+
 def is_waiting_for_ok(answer):
     for part in answer.get("content", []):
         try:
@@ -166,6 +193,7 @@ class DeskDiveTools:
             [program, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True)
         self.last_id = 0
+        self.last_small = None  # a tiny copy of the last picture, to see if something changed
         self._send("initialize", {
             "protocolVersion": "2025-06-18", "capabilities": {},
             "clientInfo": {"name": "desk-mentor", "version": "1"}})
@@ -175,10 +203,29 @@ class DeskDiveTools:
         answer = self._call("desktop_observe", {"max_size": PICTURE_SIZE})
         for part in answer["content"]:
             if part["type"] == "image":
+                self.last_small = make_small(part["data"])
                 return part["data"]
         raise ToolError("There is no picture.")
 
-    def do(self, name, details):
+    def look_when_calm(self, name):
+        """Wait only until the screen has changed and stands still, then return the picture."""
+        most = seconds_to_wait(name)
+        if most <= SCREEN_CHANGES_SECONDS:
+            time.sleep(most)
+            return self.look()
+        before, end = self.last_small, time.monotonic() + most
+        enough = time.monotonic() + ALREADY_OPEN_SECONDS
+        time.sleep(FIRST_LOOK_SECONDS)
+        picture, small = self.look(), self.last_small
+        while time.monotonic() < end:
+            time.sleep(LOOK_AGAIN_SECONDS)
+            older, (picture, small) = small, (self.look(), self.last_small)
+            stands_still = is_same(older, small)
+            if stands_still and (not is_same(before, small) or time.monotonic() > enough):
+                break
+        return picture
+
+    def do(self, name, details, wait=True):
         """Do one action. Raise ToolError if it did not work.
 
         Return True if DeskDive answers "reviewing". Then nothing has happened yet, because it
@@ -205,8 +252,12 @@ class DeskDiveTools:
             answer = self._call("desktop_act", request)
         if is_waiting_for_ok(answer):
             return True
-        time.sleep(seconds_to_wait(name))
+        if wait:
+            time.sleep(seconds_to_wait(name))
         return False
+
+    def has_ended(self):
+        return self.process.poll() is not None
 
     def close(self):
         self.process.kill()
