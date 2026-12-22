@@ -1,8 +1,47 @@
-.venv/
-__pycache__/
-.pytest_cache/
-.DS_Store
+# ---- Secrets. Never on GitHub. The Gemini key lives in the Mac's Keychain.
 .env
+.env.*
 *.env
+*.pem
+*.key
+secrets.*
+
+# ---- Big files that ./start downloads or installs again
+.venv/
+venv/
 models/
+*.part
+
+# ---- Private: your words, your choices and the log of the last session
 run/
+*.log
+
+# ---- Recordings and screenshots made while testing
+*.wav
+*.mov
+/screenshots/
+
+# ---- Made by Python and by tests
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# ---- The app that ./start --make-app makes
+*.app/
+*.dmg
+
+# ---- Your own editor and tools
+.vscode/
+.idea/
+.claude/
+CLAUDE.local.md
+
+# ---- macOS
+.DS_Store
+._*

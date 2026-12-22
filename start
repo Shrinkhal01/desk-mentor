@@ -49,7 +49,7 @@ fi
 for option in "$@"; do
     case "$option" in
         --make-app) exec ./make-app ;;
-        --terminal|--check|--save-key|--get-voice|--get-ears|--help|-h) exec $RUN "$@" ;;
+        --terminal|--check|--save-key|--get-voice|--get-ears|--version|--help|-h) exec $RUN "$@" ;;
     esac
 done
 

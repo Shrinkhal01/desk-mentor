@@ -3,7 +3,7 @@
 import argparse
 import sys
 
-from . import hearing, kokoro_voice
+from . import __version__, hearing, kokoro_voice
 from .check import run_check
 from .engine import BRAINS, JOBS, TALKS, Choices, privacy_text, run_session
 from .errors import MentorError
@@ -42,6 +42,7 @@ def read_options():
     parser.add_argument("--get-ears", action="store_true",
                         help="write down your speech on this Mac, not in the cloud (210 MB, once)")
     parser.add_argument("--stop", action="store_true", help="close desk-mentor completely")
+    parser.add_argument("--version", action="version", version=f"desk-mentor {__version__}")
     parser.add_argument("--in-background", action="store_true", help=argparse.SUPPRESS)
     return parser.parse_args()
 

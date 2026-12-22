@@ -2,6 +2,8 @@
 
 # desk-mentor
 
+**Version 1.0.0** · [What is new](CHANGELOG.md) · [How versions are made](docs/VERSIONS.md)
+
 An AI helper for your Mac. Tell it what you want, by voice or text, and it **does the work**: it opens apps, clicks and types while you watch. It can also be your **live teacher**: it watches you code, stays quiet while you do well, and gives you a hint when you make a mistake.
 
 You choose who thinks, once per session: **Gemini** or **Claude**.
