@@ -17,6 +17,7 @@ import time
 from . import status as news
 from .errors import MentorError, ToolError
 from .settings import PROJECT_FOLDER
+from .tools import DeskDiveTools
 
 MODES = {"risky": "standard", "everything": "step_confirm"}
 
@@ -48,6 +49,7 @@ class Hands:
         self.mode = MODES[settings["ask_before"]]
         self.we_started_it = False
         self.process_id = None
+        self._quick_tools = None
 
     def start(self):
         """Use the DeskDive that is already running, or start one."""
@@ -101,6 +103,12 @@ class Hands:
         """True if you touched the mouse or made an emergency stop."""
         return self.state() in ("paused", "terminated", "off")
 
+    def quick_tools(self):
+        """A second line to DeskDive for simple actions, so they never wait for the AI's line."""
+        if self._quick_tools is None or self._quick_tools.has_ended():
+            self._quick_tools = DeskDiveTools(self.program)
+        return self._quick_tools
+
     def why_paused(self):
         status = self._status() or {"session": {}}
         return PAUSED.get(status["session"].get("pause_cause"), TOUCHED)
@@ -136,6 +144,9 @@ class Hands:
         raise MentorError("DeskDive cannot continue yet. Move the mouse a little, and ask again.")
 
     def close(self):
+        if self._quick_tools:
+            self._quick_tools.close()
+            self._quick_tools = None
         if not self.we_started_it:
             return
         self.we_started_it = False

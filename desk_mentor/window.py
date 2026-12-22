@@ -17,6 +17,7 @@ STATE_WORDS = {
     "hearing": "I hear you", "watching": "Watching", "looking": "Checking your work",
     "thinking": "Thinking", "speaking": "Speaking", "working": "Working",
 }
+STOP_SIGN = "\u25a0"        # a small square: stop this answer, but not desk-mentor
 EYE_HEIGHT = 34
 EYE_ROOM = 5               # free space around the eye, so it can grow when it hears you
 CARD_WIDTH = 330
@@ -26,6 +27,7 @@ KEEP_LONGER_SECONDS = 30   # when you must read
 SECONDS_BRIGHT = 5         # after this long without news, the eye becomes dim
 DIM = 0.45
 QUIET_STATES = ("listening", "watching", "closed", "off")
+LABEL_STATES = ("preparing", "thinking", "working")  # a small word under the eye
 FADE_MILLISECONDS = 140
 FRAME_MILLISECONDS = 80
 
@@ -159,8 +161,9 @@ class Eye(FloatingWindow):
         painter.end()
 
     def go_home(self):
+        """In the middle at the top, under the menu bar."""
         screen = self.screen().availableGeometry()
-        self.move(screen.right() - self.width() - 12, screen.top() + 8)
+        self.move(screen.center().x() - self.width() // 2, screen.top() + 4)
 
     def stay_on_screen(self):
         """After a drag, or when a monitor is gone."""
@@ -236,7 +239,7 @@ class Card(FloatingWindow):
 
     def set_content(self, message, code, state, names):
         """Show these words and buttons. With nothing to show, the card goes away."""
-        if not (message or code or names):
+        if not (message or code or names or state):
             self.fade_to(0)
             return
         self.message.setText(message)
@@ -245,7 +248,7 @@ class Card(FloatingWindow):
         self._set_buttons(names)
         self.message.setVisible(bool(message))
         self.code.setVisible(bool(code))
-        self.row.setVisible(bool(names))
+        self.row.setVisible(bool(names or state))
         self._fit()
         self.fade_to(1)
 
@@ -269,7 +272,7 @@ class Card(FloatingWindow):
         width = min(CARD_WIDTH, letters + 32)
         if self.code.text():
             width = CARD_WIDTH
-        if self.names:
+        if self.names or self.state.text():
             self.buttons.activate()
             width = max(width, self.buttons.sizeHint().width() + 28)
         self.setFixedWidth(max(width, 90))
@@ -294,10 +297,10 @@ class Card(FloatingWindow):
             self.hide()
 
     def place_next_to(self, eye):
-        """Under the eye, or over it when there is no room. It opens towards the middle."""
+        """In the middle under the eye, or over it when there is no room."""
         area = eye.screen().availableGeometry()
-        is_right = eye.geometry().center().x() > area.center().x()
-        x = eye.geometry().right() - self.width() - 2 if is_right else eye.x() + 2
+        middle = eye.geometry().center().x() - self.width() // 2
+        x = min(max(middle, area.left() + 8), area.right() - self.width() - 8)
         y = eye.geometry().bottom() + 4
         if y + self.height() > area.bottom():
             y = eye.y() - self.height() - 4
@@ -392,13 +395,17 @@ class Companion(QObject):
             return self.choices
         if self.mouse_is_near:
             return ["Type", "Go on" if self.is_paused else "Pause", "Stop"]
+        if self.state == "thinking":
+            return [STOP_SIGN]
         return ["Skip"] if self.state == "speaking" and self.message else []
 
     def refresh(self):
         self.busy_until = time.monotonic() + SECONDS_BRIGHT
         self.eye.state = self.shown_state()
         words = "Paused" if self.is_paused else STATE_WORDS.get(self.state, self.state)
-        self.card.set_content(self.message, self.code, words if self.mouse_is_near else "",
+        has_label = self.state in LABEL_STATES and not self.message and not self.is_paused
+        shows_state = self.mouse_is_near or has_label
+        self.card.set_content(self.message, self.code, words if shows_state else "",
                               self.button_names())
         self.card.place_next_to(self.eye)
         self.eye.update()

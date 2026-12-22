@@ -187,3 +187,24 @@ def test_it_says_the_real_reason_for_a_pause(work, desk, cause, words):
     (desk.parent / "state.cause").write_text(cause)
     reply, _, _, _ = work([[call("type_text", text="touch the mouse")]])
     assert words in reply
+
+
+def test_a_finished_note_needs_no_second_question(work, tmp_path, monkeypatch):
+    from desk_mentor.notes import Notes
+    monkeypatch.setattr(Notes, "write", lambda self, *_: "The note is open.")
+    note = {"title": "Shopping", "lines": ["milk"], "style": "bullets"}
+    reply, _, gemini, _ = work([[call("write_note", **note, nothing_left=True)]])
+    assert reply == "Done. Your note Shopping is in Notes." and len(gemini.questions) == 1
+    reply, _, gemini, _ = work([[call("write_note", **note, nothing_left=False)], spoken("Both.")])
+    assert reply == "Both." and len(gemini.questions) == 2
+    reply, _, gemini, _ = work([[call("write_note", title="x", nothing_left=True)], spoken("No.")])
+    assert reply == "No."  # it failed, so the AI must know
+
+
+def test_the_first_picture_can_be_ready_before_you_finish(work):
+    _, _, gemini, worker = work([spoken("Hi.")])
+    worker.look_early()
+    first = worker.early
+    gemini.answers.append(spoken("Yes."))
+    worker.hands.state = lambda: 1 / 0  # it must not be asked again
+    assert first and worker.think("hello", None) == "Yes."

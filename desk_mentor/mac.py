@@ -49,6 +49,14 @@ def float_everywhere(widget):
     window.setHidesOnDeactivate_(False)
 
 
+@on_mac
+def let_clicks_through(widget, through):
+    """While the AI works, its clicks must reach the app that is under our small window."""
+    import objc
+    window = objc.objc_object(c_void_p=int(widget.winId())).window()
+    window.setIgnoresMouseEvents_(through)
+
+
 ANY_INPUT = 0xFFFFFFFF
 _input_clock = None
 

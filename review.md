@@ -172,3 +172,24 @@ Shrinkhal's log from this evening came first, because real use shows more than t
 **Tried and not used**, because the numbers were worse: three other speech models, a small command detector (20 of 40 words found), and a compressed voice (half the memory, but 2.6 times slower).
 
 **Not tested yet:** all of this on the real Mac, with a real voice, real headphones and real sleep.
+
+## Phase 9: version 1.1, faster
+
+I timed OpenAI's Skydive in its launch video, picture by picture. It opens an app 2 to 4 seconds after the sentence **begins**, so often before it ends. Then I timed desk-mentor with four spoken sentences, a pretend AI that needs 2 seconds for each question, and the real DeskDive.
+
+| Sentence | First action in 1.0.0 | In 1.1.0 | Finished in 1.0.0 | In 1.1.0 |
+|---|---|---|---|---|
+| Open Notes | 3.3 s after the last word | 0.5 s | 5.8 s | 0.5 s |
+| Open up Photo Booth, and tell me when... | 3.4 s | 1.0 s **before** it | 5.8 s | 3.2 s |
+| Open a new tab | 3.3 s | 0.6 s | 6.2 s | 1.0 s |
+| Open Notes and write a list | 3.4 s | 2.0 s **before** it | 5.4 s | 3.3 s |
+| Questions to the AI | 8 | 2 | | |
+
+| Found | Fixed by | New rule |
+|---|---|---|
+| The AI was asked for things that need no thinking | The quick lane | Ask the AI only what only an AI can do |
+| A fixed wait of 2.5 seconds after opening an app | Look until the screen stands still | Wait for a thing, not for a time |
+| It wrote down silence again and again | It listens ahead only while you talk | Check what runs when nothing happens |
+| The AI could click on our own eye at the top | Clicks pass through while it works | Our window must never be in the way |
+
+**Not tested yet:** all times on the real Mac with the real Gemini, and how well "begins while you talk" works with Shrinkhal's voice.
