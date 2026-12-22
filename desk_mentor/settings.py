@@ -21,6 +21,11 @@ def load_guide():
     return (PROJECT_FOLDER / "guide.md").read_text(encoding="utf-8")
 
 
+def load_teacher_guide():
+    """The rules for watching you work and teaching you."""
+    return (PROJECT_FOLDER / "teacher.md").read_text(encoding="utf-8")
+
+
 def load_hands_guide():
     """The rules for doing the work on the Mac."""
     return (PROJECT_FOLDER / "hands.md").read_text(encoding="utf-8")

@@ -23,4 +23,10 @@ for line in sys.stdin:
     if mode == "not_signed_in":
         result["is_error"] = True
         result["result"] = "Please run /login"
+    for event in ({"type": "content_block_start", "content_block": {"type": "text"}},
+                  {"type": "content_block_delta",
+                   "delta": {"type": "thinking_delta", "thinking": "secret"}},
+                  {"type": "content_block_delta",
+                   "delta": {"type": "text_delta", "text": result["result"]}}):
+        print(json.dumps({"type": "stream_event", "event": event}), flush=True)
     print(json.dumps(result), flush=True)

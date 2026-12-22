@@ -3,6 +3,7 @@
 The loop: look -> Gemini picks an action -> do it -> look again -> ... -> finished.
 """
 
+from . import status
 from .errors import MentorError
 from .gemini import data_part, model_step, read_text, text_part, user_step
 from .tools import TOOLS, DeskDiveTools, ToolError, describe
@@ -25,7 +26,13 @@ class GeminiWorker:
         self.turns = []
         self.actions_done = 0
 
-    def think(self, words, _picture):
+    def get_ready(self):
+        pass
+
+    def interrupt(self):
+        pass
+
+    def think(self, words, _picture, _on_piece=None):
         """Do what the user asked, and return a short report."""
         if self.tools is None:
             self.tools = DeskDiveTools(self.hands.program)
@@ -70,7 +77,7 @@ class GeminiWorker:
         """Do one action. Return the result for Gemini, and True if the user stopped us."""
         name = call.get("name", "")
         details = call.get("arguments") or {}
-        print(f"  ... {describe(name, details)}")
+        status.note(f"... {describe(name, details)}")
         try:
             self.tools.do(name, details)
             picture = self.tools.look()

@@ -84,3 +84,14 @@ def test_claude_that_hangs_is_stopped(claude, monkeypatch):
     monkeypatch.setattr(claude_brain, "TIMEOUT_SECONDS", 1)
     with pytest.raises(MentorError, match="stopped"):
         claude.think("hello", None)
+
+
+def test_claude_sends_the_answer_in_pieces(desk):
+    pieces = []
+    claude = ClaudeBrain("sonnet", "guide")
+    claude.get_ready()
+    ready = claude.process
+    reply = claude.think("hello", None, pieces.append)
+    assert "".join(pieces).strip() == reply and "secret" not in "".join(pieces)
+    assert claude.process is ready  # the one that we started early
+    claude.close()

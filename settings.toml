@@ -7,8 +7,8 @@ backup_models = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"]
 
 [ears]
 microphone = "MacBook"       # part of the mic's name. Empty = the Mac's default mic
-silence_seconds = 1.2        # how long you must be quiet before it answers
-gemini_model = "gemini-3.8-flash"
+silence_seconds = 0.9        # how long you must be quiet before it answers
+gemini_model = "gemini-3.1-flash-lite"  # only writes down your words, so a small model is enough
 
 [eyes]
 max_side = 1600              # screenshot size in pixels. Bigger = clearer text, but slower
@@ -16,12 +16,21 @@ max_side = 1600              # screenshot size in pixels. Bigger = clearer text,
 [brain]
 gemini_model = "gemini-3.8-flash"
 claude_model = "sonnet"
+claude_effort = "low"        # "low" answers fastest. "medium" or "high" thinks longer about hard bugs
 claude_billing = "plan"      # "plan" = your Claude Code login. "api" = your ANTHROPIC_API_KEY
+
+[teacher]
+pause_seconds = 1.5          # it looks after you stop typing for this long
+seconds_between_checks = 8   # bigger = cheaper, smaller = faster hints
 
 [hands]
 ask_before = "risky"         # "risky" = asks before risky actions. "everything" = before every action
 
 [voice]
-engine = "gemini"            # "gemini" = natural voice. "mac" = built-in voice, free and faster
+engine = "kokoro"            # "kokoro" = natural, runs on this Mac, no limit. "mac" = built-in voice
+                             # "gemini" = cloud voice, but a free key gets only 10 replies a day
+kokoro_speed = 1.2           # 1.0 = normal. Above 1.3 some words become unclear
+kokoro_voice = "am_michael"  # women: af_heart, af_bella, af_nicole, bf_emma (British)
+                             # men: am_michael, am_onyx (deepest), am_fenrir, bm_george (British)
 gemini_model = "gemini-3.8-flash-lite-tts"
 gemini_voice = "Kore"

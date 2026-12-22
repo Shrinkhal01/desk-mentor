@@ -2,6 +2,9 @@
 # Starts desk-mentor. The first run also installs what it needs into .venv
 cd "$(dirname "$0")" || exit 1
 
+# Apps that start without Terminal do not know where these programs are.
+export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+
 if [ ! -f .venv/ready ]; then
     PYTHON=""
     for name in python3 python3.14 python3.13 python3.12 python3.11; do
@@ -14,11 +17,34 @@ if [ ! -f .venv/ready ]; then
         echo "desk-mentor needs Python 3.11 or newer. Install it with: brew install python"
         exit 1
     fi
-
-    echo "First run: installing. This happens only once."
     "$PYTHON" -m venv --clear .venv || exit 1
-    .venv/bin/python -m pip install --quiet -r requirements.txt || exit 1
-    touch .venv/ready
 fi
 
-exec .venv/bin/python -m desk_mentor "$@"
+# Install on the first run, and again when requirements.txt has changed.
+if ! cmp -s requirements.txt .venv/ready; then
+    echo "Installing the packages. This takes a minute."
+    .venv/bin/python -m pip install --quiet -r requirements.txt || exit 1
+    cp requirements.txt .venv/ready
+fi
+
+RUN=".venv/bin/python -m desk_mentor"
+
+# These options need this Terminal window.
+for option in "$@"; do
+    case "$option" in
+        --make-app) exec ./make-app ;;
+        --terminal|--check|--save-key|--get-voice|--help|-h) exec $RUN "$@" ;;
+    esac
+done
+
+# Everything else opens the app in the background, so you can close Terminal's window.
+mkdir -p run
+nohup $RUN "$@" > run/log.txt 2>&1 < /dev/null &
+APP=$!
+sleep 3
+if ! kill -0 "$APP" 2>/dev/null; then
+    cat run/log.txt  # it stopped at once, so show why
+    wait "$APP"
+    exit $?
+fi
+echo "desk-mentor is at the top of your screen. You can close this window."

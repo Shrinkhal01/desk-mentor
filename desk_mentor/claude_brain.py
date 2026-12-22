@@ -11,12 +11,14 @@ import subprocess
 import tempfile
 import threading
 
+from . import status
 from .errors import MentorError
 from .hands import describe_tool
 
 TIMEOUT_SECONDS = 120
 HANDS_TIMEOUT_SECONDS = 600  # real work takes longer than one answer
 TURNS_TO_RETELL = 10
+MOST_PICTURES = 15  # then start a fresh Claude, because old pictures use up your plan
 HANDS_NOTES = """
 YOUR TOOLS
 - Call desktop_observe before you act, and again after each action. Use the newest picture for positions.
@@ -27,17 +29,40 @@ YOUR TOOLS
 class ClaudeBrain:
     name = "Claude"
 
-    def __init__(self, model, guide, billing="plan", hands=None):
+    def __init__(self, model, guide, billing="plan", hands=None, effort="low"):
         if not shutil.which("claude"):
             raise MentorError("Claude Code is not installed, or not on your PATH.")
         self.model = model
         self.guide = guide + HANDS_NOTES if hands else guide
         self.billing = billing
+        self.effort = effort
         self.hands = hands
         self.process = None
-        self.conversation = []  # used only if Claude stops and must start again
+        self.conversation = []  # used when Claude must start again
+        self.pictures_sent = 0
 
-    def think(self, words, picture):
+    def get_ready(self):
+        """Start Claude before your first question, so the first answer is faster."""
+        if self.process is None:
+            self._start()
+
+    def think(self, words, picture, on_piece=None):
+        """on_piece gets the answer in small pieces, while Claude is still writing it."""
+        reply = self._send(words, picture, on_piece)
+        self._remember(words, reply)
+        return reply
+
+    def check(self, question, picture):
+        """Look at the screen for the teacher. Only a real hint is remembered."""
+        reply = self._send(question, picture)
+        if not reply.upper().startswith("OK"):
+            self._remember("(You looked at my screen.)", reply)
+        return reply
+
+    def _send(self, words, picture, on_piece=None):
+        if self.pictures_sent >= MOST_PICTURES:
+            self.close()
+
         question = words
         if self.process is None or self.process.poll() is not None:
             self._start()
@@ -47,13 +72,22 @@ class ClaudeBrain:
         if picture:
             source = {"type": "base64", "media_type": "image/jpeg", "data": picture}
             content.append({"type": "image", "source": source})
+            self.pictures_sent += 1
+        return self._ask(content, on_piece)
 
-        reply = self._ask(content)
+    def _remember(self, words, reply):
         self.conversation.append((words, reply))
-        self.conversation = self.conversation[-TURNS_TO_RETELL:]
-        return reply
+        # The first turn says what you are working on, so it always stays.
+        self.conversation = self.conversation[:1] + self.conversation[1:][-TURNS_TO_RETELL:]
+
+    def interrupt(self):
+        """Stop an answer that nobody will read. Another thread may call this."""
+        process = self.process
+        if process:
+            process.kill()
 
     def close(self):
+        self.pictures_sent = 0
         if self.process is None:
             return
         self.process.kill()
@@ -68,7 +102,9 @@ class ClaudeBrain:
             "claude", "-p",
             "--input-format", "stream-json",
             "--output-format", "stream-json", "--verbose",
+            "--include-partial-messages",  # send the answer in small pieces
             "--model", self.model,
+            "--effort", self.effort,
             "--system-prompt", self.guide,
             "--tools", "",               # Claude has no tools for files or commands
             "--strict-mcp-config",       # no connectors, except the hands below
@@ -100,7 +136,7 @@ class ClaudeBrain:
         lines.append("Now I say:")
         return "\n".join(lines) + "\n"
 
-    def _ask(self, content):
+    def _ask(self, content, on_piece=None):
         message = {"type": "user", "message": {"role": "user", "content": content}}
         seconds = HANDS_TIMEOUT_SECONDS if self.hands else TIMEOUT_SECONDS
         alarm = threading.Timer(seconds, self.process.kill)
@@ -110,7 +146,10 @@ class ClaudeBrain:
             self.process.stdin.flush()
             for line in self.process.stdout:
                 for doing in read_progress(line):
-                    print(f"  ... {doing}")
+                    status.note(f"... {doing}")
+                piece = read_piece(line)
+                if piece and on_piece:
+                    on_piece(piece)
                 result = read_result(line)
                 if result is not None:
                     return result
@@ -133,6 +172,19 @@ def read_event(line):
     except ValueError:
         return {}
     return event if isinstance(event, dict) else {}
+
+
+def read_piece(line):
+    """Return the next letters of the answer, if this line has some."""
+    event = read_event(line)
+    if event.get("type") != "stream_event":
+        return ""
+    inside = event.get("event") or {}
+    if inside.get("type") == "content_block_start":
+        is_text = (inside.get("content_block") or {}).get("type") == "text"
+        return "\n" if is_text else ""  # a new text starts, so the last sentence is complete
+    delta = inside.get("delta") or {}
+    return delta.get("text", "") if delta.get("type") == "text_delta" else ""
 
 
 def read_progress(line):

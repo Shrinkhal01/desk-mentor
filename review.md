@@ -56,4 +56,45 @@ It waited forever at "listening" and gave no reason. The headphone microphone wa
 | The rules "I do every click" and "you may click" were sent together | Separate instructions for guiding and for working | Never give an AI two rules that disagree |
 | `q` did nothing while it was speaking | Typing is read during speech | Every long wait needs a way out |
 
-**Not tested yet:** the hands with the real Gemini and the real Claude on the real Mac.
+On the real Mac, DeskDive opened an app once. The next try was blocked, because DeskDive was paused.
+
+## Phase 4: live teacher
+
+81 tests pass. The full program also ran with a pretend student who wrote a binary search with a mistake. The hint came in both typing and speaking mode.
+
+| Found | Fixed by | New rule |
+|---|---|---|
+| Asking the AI every second would be slow and costly | Ask only after a real change and a pause | Do the cheap work on the Mac first |
+| Key presses next to the microphone could count as speech | Check that the sound is deep, like a voice | Test with the noise of the real place |
+| With text answers, hints would be hidden behind the code window | Also show a Mac notification | Ask where the user is looking |
+| A pretend AI always finds the mistake | `--check` shows a real mistake and correct code to the real AI | Test the skill, not only the connection |
+
+**Not tested yet:** the teacher and the hands with the real AI on the real Mac, and how well it ignores real typing sounds.
+
+## Phase 4b: first run on the real Mac
+
+Shrinkhal ran the teacher with Claude and voice. It started, but gave no sign that it was listening, and the Gemini voice was used up. 102 tests pass after the fixes.
+
+| Found | Fixed by | New rule |
+|---|---|---|
+| The free Gemini voice allows only 10 replies a day | Kokoro voice on the Mac | Look up the daily limits before choosing a service |
+| Teacher mode hid the sound bar, so it looked broken | Show the bar until your first words, then print each check | A waiting program must say what it is waiting for |
+| It checked the screen before it knew the task | Watching starts after your first words | Know the goal before you judge |
+| Kokoro skipped numbers and code without a warning | `speakable.py` and our own word sounds | Let a second model listen to what the voice says |
+| New packages were never installed after the first run | `start` compares `requirements.txt` | Test the update, not only the first install |
+
+The voice was tested in the cloud by letting Whisper write down what Kokoro said. **Not tested yet:** Kokoro's speed on this Mac, and Claude's hints on real code.
+
+## Phase 5: logo, background and speed
+
+112 tests pass. The app also ran on a pretend screen with the real Kokoro voice, a real editor window and a pretend Claude that sends its answer in pieces. The pictures of this run were checked by eye.
+
+| Found | Fixed by | New rule |
+|---|---|---|
+| You waited for the whole answer before hearing a word | Say each sentence as soon as it is written | Measure the time to the first word, not to the last |
+| The watcher ignored a big area under the bar, so code there could be missed | Hide only the real place of the bar, and refresh that part when it moves | Hide as little as possible |
+| One choice did not fit in the start window | Shorter text, and a test that measures it | Look at a picture of every window |
+| The launcher looked for "python", but on a Mac the program is called "Python" | Look for both | Check names on the system where it runs |
+| The README said that no conversation is saved, but the background log has it | Say it in the README | When the code changes, read the promises again |
+
+**Not tested yet, because it needs the real Mac:** the bar over full screen apps, the hidden Dock icon, desk-mentor.app with its permissions, and the real speed of Claude with low effort.

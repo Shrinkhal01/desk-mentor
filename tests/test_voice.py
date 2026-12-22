@@ -1,0 +1,146 @@
+import io
+import tarfile
+
+import pytest
+
+from desk_mentor import kokoro_voice, voice
+from desk_mentor.errors import MentorError
+from desk_mentor.settings import load_settings
+from desk_mentor.speakable import make_speakable, say_number
+
+KNOWN = set("""try at i n is a b dot length line look high low mid minus plus set equals divided by the
+    not o of log squared less than or equal to double mod found point array's well done about
+    percent type error on self left child string list hash map one two five zero hundred thousand
+    ten power sharp c and x y s f space integer then it as""".split())
+
+
+@pytest.mark.parametrize("code, words", [
+    ("Look at line 2.", "Look at line two."),
+    ("a.length", "a dot length"),
+    ("i <= n", "i less than or equal to n"),
+    ("O(n log n) not O(n^2)", "O of n log n not O of n squared"),
+    ("mid = low + (high - low) / 2",
+     "mid equals low plus high minus low divided by two"),
+    ("mid = high - 1", "mid equals high minus one"),
+    ("About 50% - well done", "About fifty percent, well done"),
+    ("!found", "not found"),
+    ("C#", "C sharp"),
+    ("Use BFS", "U s e B F S"),
+    ("typeerror", "type error"),
+    ("Map<String, List<Integer>>", "Map of String, List of Integer"),
+    ("2.5 and 100,000", "two point five and one hundred thousand"),
+])
+def test_code_becomes_words(code, words):
+    assert make_speakable(code, KNOWN | {"fifty"}) == words
+
+
+def test_big_numbers():
+    assert say_number(1_234_567) == (
+        "one million two hundred thirty four thousand five hundred sixty seven")
+
+
+class PretendKokoro:
+    def __init__(self, name="af_heart", speed=1.0):
+        self.made = []
+
+    def make_sound(self, sentence):
+        self.made.append(sentence)
+        return [0.0], 24000
+
+
+def speaker(monkeypatch, kokoro):
+    monkeypatch.setattr(voice, "KokoroVoice", kokoro)
+    return voice.Voice(None, load_settings()["voice"])
+
+
+def test_kokoro_speaks_every_sentence(monkeypatch):
+    played = []
+    monkeypatch.setattr(voice, "play_sound", lambda samples, rate: played.append(rate))
+    monkeypatch.setattr(voice, "read_typed_line", lambda: None)
+    mentor = speaker(monkeypatch, PretendKokoro)
+    assert mentor.say("Look at line 2. Why? Try it.") == ""
+    assert mentor.kokoro.made == ["Look at line 2.", "Why?", "Try it."] and len(played) == 3
+
+
+def test_enter_stops_kokoro_before_the_next_sentence(monkeypatch):
+    played = []
+
+    def press_enter(samples, rate):
+        played.append(rate)
+        return "q"
+
+    monkeypatch.setattr(voice, "play_sound", press_enter)
+    monkeypatch.setattr(voice, "read_typed_line", lambda: None)
+    mentor = speaker(monkeypatch, PretendKokoro)
+    shown = []
+    sentences = (shown.append(text) or text for text in ["One.", "Two.", "Three."])
+    assert mentor.say_sentences(sentences) == "q"
+    assert shown == ["One.", "Two.", "Three."]  # you can still read the rest
+    assert len(played) == 1
+
+
+def test_mac_voice_when_kokoro_is_missing(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(kokoro_voice, "FOLDER", tmp_path)
+    mentor = voice.Voice(None, load_settings()["voice"])
+    assert mentor.engine == "mac" and "--get-voice" in capsys.readouterr().out
+
+
+def test_mac_voice_when_kokoro_breaks_while_speaking(monkeypatch):
+    class Broken(PretendKokoro):
+        def make_sound(self, sentence):
+            raise RuntimeError("no memory")
+
+    said = []
+    monkeypatch.setattr(voice, "read_typed_line", lambda: None)
+    mentor = speaker(monkeypatch, Broken)
+    monkeypatch.setattr(mentor, "_mac_say", said.append)
+    mentor.say("Hello.")
+    assert said == ["Hello."]
+
+
+class Reply:
+    headers = {}
+
+    def __init__(self, data):
+        self.data = data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return None
+
+    def raise_for_status(self):
+        pass
+
+    def iter_content(self, _size):
+        yield self.data
+
+
+def pretend_package():
+    file = io.BytesIO()
+    with tarfile.open(fileobj=file, mode="w:bz2") as archive:
+        for name in kokoro_voice.NEEDED_FILES + ["../../bad.txt"]:
+            data = "stack s t ˈ æ k\nbox b ˈ ɑ k s\n".encode()
+            item = tarfile.TarInfo(f"{kokoro_voice.NAME}/{name}")
+            item.size = len(data)
+            archive.addfile(item, io.BytesIO(data))
+    return file.getvalue()
+
+
+def test_download_unpacks_only_what_it_needs(monkeypatch, tmp_path):
+    import hashlib
+    package = pretend_package()
+    monkeypatch.setattr(kokoro_voice, "MODELS", tmp_path / "models")
+    monkeypatch.setattr(kokoro_voice, "FOLDER", tmp_path / "models" / "kokoro")
+    monkeypatch.setattr(kokoro_voice.requests, "get", lambda *a, **k: Reply(package))
+
+    with pytest.raises(MentorError, match="broken"):  # the checksum is wrong
+        kokoro_voice.download()
+    assert not kokoro_voice.is_downloaded()
+
+    monkeypatch.setattr(kokoro_voice, "CHECKSUM", hashlib.sha256(package).hexdigest())
+    kokoro_voice.download()
+    words = (tmp_path / "models" / "kokoro" / "words.txt").read_text(encoding="utf-8")
+    assert "stacks s t ˈ æ k s" in words and "boxes b ˈ ɑ k s ᵻ z" in words and "deque d ˈ ɛ k" in words
+    assert not list(tmp_path.rglob("bad.txt")) and not list(tmp_path.rglob("*.part"))

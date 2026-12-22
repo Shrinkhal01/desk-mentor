@@ -60,7 +60,7 @@ class Brain:
     def __init__(self):
         self.heard = []
 
-    def think(self, words, picture):
+    def think(self, words, picture, on_piece=None):
         self.heard.append(words)
         return "Done."
 

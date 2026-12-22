@@ -1,0 +1,45 @@
+"""STATUS: one place that knows what desk-mentor is doing right now.
+
+The other parts report here. The window at the top of the screen listens and shows it.
+In Terminal mode nobody listens, and the printed lines are enough.
+"""
+
+import queue
+
+listeners = []       # functions that get (kind, text)
+state = "off"        # off, preparing, listening, hearing, watching, looking, thinking, speaking, working
+typed_lines = None   # in the app, the words you typed in the window wait in this queue
+
+
+def tell(kind, text=""):
+    for listener in list(listeners):
+        listener(kind, text)
+
+
+def set_state(new_state):
+    global state
+    if new_state != state:
+        state = new_state
+        tell("state", new_state)
+
+
+def change_state(old_state, new_state):
+    """Change it only if nothing else happened in the meantime."""
+    if state == old_state:
+        set_state(new_state)
+
+
+def note(text):
+    """A short message from the program, not from the AI."""
+    print(f"\n  {text}", flush=True)
+    tell("note", text)
+
+
+def use_window():
+    """The app calls this once. From now on you type in the window, not in Terminal."""
+    global typed_lines
+    typed_lines = queue.Queue()
+
+
+def in_app():
+    return typed_lines is not None

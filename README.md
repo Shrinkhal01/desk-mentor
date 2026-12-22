@@ -1,6 +1,8 @@
+<img src="assets/logo.png" width="96" alt="desk-mentor logo: an orange mouse pointer with one eye">
+
 # desk-mentor
 
-An AI helper for your Mac. Tell it what you want, by voice or text, and it **does the work**: it opens apps, clicks and types while you watch. It can also **only guide you**, one step at a time, when you want to learn.
+An AI helper for your Mac. Tell it what you want, by voice or text, and it **does the work**: it opens apps, clicks and types while you watch. It can also be your **live teacher**: it watches you code, stays quiet while you do well, and gives you a hint when you make a mistake.
 
 You choose who thinks, once per session: **Gemini** or **Claude**.
 
@@ -29,15 +31,57 @@ macOS will ask to let your terminal use the **Microphone** and **Screen Recordin
 ./start
 ```
 
-- Watch the **sound bar**. When it is more than half full, it hears you.
-- Speak normally, then stop. It answers a few seconds after you stop talking.
-- When it only guides you, say **"done"** after each step.
-- Press **Enter** to skip what it is saying.
-- Say **"close your eyes"** to stop screenshots, and **"open your eyes"** to allow them again.
-- You can also **type** while it listens. Press Enter to send.
-- Say **"goodbye"**, or type **q** and press Enter, to finish.
+The app opens in the background, and you can close the Terminal window. Look for the **orange pointer with one eye** at the top of your screen.
 
-To skip the questions: `./start --brain gemini --talk voice --do work`
+| The eye | It means |
+|---|---|
+| open, blinks sometimes | it listens or watches |
+| moves from side to side | it reads your screen or thinks |
+| closed | it is off, or you said "close your eyes" |
+
+- **Click the bar** to type, read the conversation or end the session. **Drag it** to move it.
+- Speak normally, then stop. It starts to answer while it is still thinking about the rest.
+- Press **Skip** to stop what it is saying.
+- Say **"close your eyes"** to stop screenshots, and **"open your eyes"** to allow them again.
+- When it only guides you, say **"done"** after each step.
+- Say **"goodbye"** to finish. The icon in the menu bar has **Quit**.
+
+To skip the start window: `./start --brain claude --talk voice --do teach`
+
+To stay in Terminal, as before: `./start --terminal`
+
+### Start it without Terminal
+
+```bash
+./start --make-app
+```
+
+This makes **desk-mentor.app** in your own Applications folder. Start it from Spotlight. macOS asks for the microphone and Screen Recording again, because this is a new app for it.
+
+## Get the natural voice
+
+```
+./start --get-voice
+```
+
+This downloads **Kokoro** (350 MB, once). It runs on your Mac, so it has no daily limit and needs no key. Without it, the Mac's built-in voice speaks. Choose the voice in `settings.toml` under `kokoro_voice`, and how fast it talks under `kokoro_speed`.
+
+## Live teacher
+
+Choose **Teach me live**, say what you are working on, and start. You do all the typing.
+
+```
+You: "I am solving binary search in Java."
+(you write: int high = a.length; while (low <= high) ...)
+Mentor: "Look at line 3. Which cell can mid read in the last step?"
+```
+
+- It looks after you **stop typing for 1.5 seconds**, and at most every 8 seconds. The bar says **Looks OK** when it finds no mistake. A still screen costs nothing.
+- Ask for more: **"bigger hint"**, **"show me"**, **"is this right?"**, **"what is the complexity?"**
+- Hints appear in the bar at the top, so your code window does not hide them.
+- It does not help in exams, job tests or running contests.
+
+There are four ways to talk: you speak or type, and it speaks or types.
 
 ## Let it do the work
 
@@ -56,7 +100,7 @@ Choose **Gemini** or **Claude**, then **Do the work for me on this Mac**. Say th
 ## How it works
 
 ```
- you speak        Mac screenshot      Gemini or Claude     Gemini voice
+ you speak        Mac screenshot      Gemini or Claude     Kokoro voice
      |                  |                    |                  |
      v                  v                    v                  v
   [ EARS ]   --->   [ EYES ]    --->    [ BRAIN ]    --->   [ VOICE ]
@@ -69,18 +113,25 @@ Choose **Gemini** or **Claude**, then **Do the work for me on this Mac**. Say th
 | **E**ars | `ears.py` | Records until you stop talking. Gemini turns the sound into text |
 | **E**yes | `eyes.py` | Takes one picture of the main screen |
 | **B**rain | `gemini_brain.py`, `claude_brain.py` | Decides the next step |
-| **V**oice | `voice.py` | Shows the reply and reads it aloud |
+| Teacher | `watcher.py` | Sees when your screen changes, and asks the brain to check it |
+| **V**oice | `voice.py`, `kokoro_voice.py` | Shows the reply and reads it aloud |
+| Fast answers | `live_reply.py` | Cuts the answer into sentences while the AI still writes |
+| Window | `app.py`, `window.py`, `logo.py`, `mac.py` | The logo, the bar and the background work |
+| News | `status.py` | Tells the window what is happening |
+| Reading code | `speakable.py` | Turns `i <= n` into "i less than or equal to n" |
 | **H**ands | `hands.py`, `tools.py`, `gemini_worker.py` | Clicks and types through DeskDive |
 
-The AI's instructions are in `guide.md` (only guide) and `hands.md` (do the work). Models, voice and microphone are in `settings.toml`. You can edit both.
+The AI's instructions are in `teacher.md` (live teacher), `guide.md` (only guide) and `hands.md` (do the work). Models, voice and microphone are in `settings.toml`. You can edit both.
 
 ## Privacy and cost
 
 - **Every time you speak, a picture of your main screen goes to the AI you chose.** Close passwords, bank pages and private chats first.
 - Your voice always goes to Gemini, even when Claude is the brain. Text chat with Claude (`--talk text`) does not use Gemini.
-- desk-mentor deletes each screenshot from your Mac at once and saves no conversation. Google and Anthropic handle what they receive under their own terms.
+- The AI does not see the desk-mentor windows. They are grey in its pictures.
+- desk-mentor deletes each screenshot from your Mac at once. The words of your last session stay in `run/log.txt` until the next start. This file is not sent to GitHub. Google and Anthropic handle what they receive under their own terms.
 - Gemini may charge you if billing is on for your key. The tokens used are shown when you finish.
 - The Claude brain uses the limits of your own Claude plan. Each person must use their own Claude Code login. To use an API key instead, set `claude_billing = "api"`.
+- The live teacher sends a picture each time it checks. In one hour of steady typing that can be up to about 450 pictures, but usually far fewer. Raise `seconds_between_checks` in `settings.toml` to use less.
 - With hands on, the AI also takes pictures of the screen while it works, after every action. Longer tasks use more tokens.
 - The AI can be wrong, so check important steps.
 
@@ -88,8 +139,10 @@ The AI's instructions are in `guide.md` (only guide) and `hands.md` (do the work
 
 - Mac only, and only the main screen.
 - DeskDive asks for your OK before the Enter key and other actions it finds risky.
-- It does not hear you while it is speaking. Press Enter to skip the speech.
-- It looks at one picture each time you speak. It does not watch all the time.
+- It does not hear you while it is speaking. Press Skip first.
+- Only Claude answers sentence by sentence. Gemini still gives the whole answer at once.
+- The live teacher needs a few seconds to answer, and it can miss mistakes or be wrong.
+- It sees only what is on the screen, not code that you scrolled away.
 
 ## Tests
 
@@ -105,7 +158,9 @@ The tests use pretend services, so they need no keys and no microphone.
 - [x] Phase 1: guide by voice and text
 - [x] Phase 2: hands, so Claude can do the work through DeskDive
 - [x] Phase 3: hands for Gemini, and doing the work is the first choice
-- [ ] Phase 4: interrupt it with your voice while it speaks
+- [x] Phase 4: live teacher, and four ways to talk
+- [x] Phase 5: own logo, works in the background, answers faster
+- [ ] Phase 6: interrupt it with your voice while it speaks
 
 ## License
 

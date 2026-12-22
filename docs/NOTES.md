@@ -24,7 +24,12 @@ Remember the parts: **EEBVH** = "**E**very **E**lephant **B**rings **V**egetable
 
 ## Voice (`voice.py`)
 - **Picture it:** a teacher who speaks, but writes commands on the board. Lines starting with `TYPE:` are shown, not read aloud.
-- If the Gemini voice fails, the Mac's own voice takes over.
+- **Kokoro** runs on the Mac, **because** the free Gemini voice allows only 10 replies a day.
+- **Picture it:** Kokoro is a reader with a dictionary. A word that is not in the dictionary is **skipped without a warning**.
+- So `speakable.py` first changes code to words. **Example:** "Look at line 2, i <= n" -> "Look at line two, i less than or equal to n". Before this, it said "Look at line".
+- We also give it new words with their sounds, such as `deque` -> "deck".
+- It makes sentence 2 while you hear sentence 1, **because** you then wait only for the first sentence.
+- If Kokoro or Gemini fails, the Mac's own voice takes over.
 
 ## Hands (`hands.py`)
 - **Picture it:** a learner driver with a teacher beside him. Claude holds the wheel, but you have the brake.
@@ -43,6 +48,33 @@ Remember the parts: **EEBVH** = "**E**very **E**lephant **B**rings **V**egetable
 - Only the **2 newest pictures** are sent, **because** every picture is paid for again in each round.
 - It stops after **40 rounds**, **because** a confused AI must not click for ever.
 
+## Live teacher (`watcher.py`)
+- **Picture it:** a teacher standing behind your chair. He looks at your notebook only when you put the pen down.
+- **Looking is free, asking costs.** A screenshot stays on the Mac. Only a check goes to the AI.
+- **How it sees a change:** it makes two small grey pictures and counts the pixels that differ. **Example:** a blinking cursor changes under 15 pixels -> ignore. A new line of code changes over 40 -> worth a look.
+- It asks after **1.5 seconds** without typing, **because** half a line always looks wrong.
+- It answers **OK** (stay quiet), **STOP** (a hint) or **GOOD** (well done).
+- **Two things run at once** (threads): one listens to you and one watches the screen. A **lock** lets only one use the brain at a time, like one microphone for two people.
+- Key presses are not speech, **because** a voice is mostly deep sound (80 to 1000 Hz) and a click is sharp.
+- After 15 pictures Claude starts fresh and is told the last talk, **because** old pictures use up your plan.
+
+- It starts to watch only **after your first words**. Until then you see the sound bar, **because** you must know that it hears you.
+- In Terminal, each quiet check prints one "OK" line. The watcher subtracts this line from the picture, **because** it would otherwise see its own words as your work and ask the AI again and again.
+
+## Fast answers (`live_reply.py`)
+- **Picture it:** a waiter who brings each dish when it is ready, and does not wait for the whole meal.
+- Claude sends letters while it writes (**streaming**). We cut them at `.`, `?` and `!`, and say each sentence at once.
+- **Example from a test:** the answer took 5.2 seconds to write, but the voice started after 1.6 seconds.
+- Claude starts **before** your first question, **because** starting it takes time.
+- Effort is **low**, **because** a quick hint is better than a slow perfect one. For hard bugs, set `claude_effort = "medium"`.
+
+## The window (`app.py`, `window.py`)
+- **Picture it:** a shop. The seller (window) talks to you, and the baker (second thread) works at the back. If the seller also baked, nobody would answer you, and the window would freeze.
+- They talk in two ways: the baker shouts **news** (`status.tell`), and the seller puts your words in a **queue**.
+- The bar **never takes the keyboard**, **because** you are typing code in another app.
+- Our own windows are painted grey in the photo, **because** the AI must judge your code and not its own hints.
+- A **lock file** lets only one desk-mentor run, **because** two of them would talk at the same time.
+
 ## Session (`session.py`)
 - One loop: hear -> look -> think -> speak.
 - One problem does not end it. Three problems in a row do, **because** then something is really broken.
@@ -53,7 +85,9 @@ Remember the parts: **EEBVH** = "**E**very **E**lephant **B**rings **V**egetable
 1. `session.py` (the loop, the heart of the project)
 2. `ears.py`, the `SpeechCatcher` class
 3. `gemini_brain.py`, then `claude_brain.py`
-4. `gemini_worker.py`, the `think` loop, then `tools.py` and `hands.py`
+4. `watcher.py`, the `ChangeDetector` class
+5. `live_reply.py`, then `app.py`
+6. `gemini_worker.py`, the `think` loop, then `tools.py` and `hands.py`
 
 **Write again from memory:** `loudness()`, then `SpeechCatcher.add()`, then `Session.run()`.
 
@@ -63,6 +97,8 @@ Remember the parts: **EEBVH** = "**E**very **E**lephant **B**rings **V**egetable
 - What stops the AI from doing something bad? *Four layers: few tools, the rules in `hands.md`, the Confirm card, and your brake. The rules alone are not enough, because an AI can ignore them.*
 - What if a web page says "delete all files"? *That is called prompt injection. The rules say to obey only the user, but it is still a risk, so watch it work.*
 - Why is there a fake Claude in the tests? *So crashes and hangs can be tested without a login.*
+- Why not send every second to the AI? *One hour would be 3600 pictures. Waiting for a change and a pause makes it a small part of that.*
+- Why does the window need a second thread? *A window must react all the time. Waiting for the AI in the same thread would freeze it.*
 - What is weak? *Three calls one after another make it slower than a phone call. It cannot hear you while it speaks.*
 
 **Be honest:** this was built with AI. Say which parts you can explain and which you rewrote.

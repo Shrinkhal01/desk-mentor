@@ -35,6 +35,7 @@ class Gemini:
 
         # The backup models can read and listen, but they cannot make a voice.
         models = [model] if response_format else [model] + self.backup_models
+        models = list(dict.fromkeys(models))  # never try the same model twice
         answer = self._send_to_first_free(models, body)
 
         usage = answer.get("usage") or {}

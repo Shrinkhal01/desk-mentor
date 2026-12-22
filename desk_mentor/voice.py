@@ -2,37 +2,41 @@
 
 import base64
 import io
+import queue
 import re
 import shutil
 import subprocess
+import threading
 import time
 import wave
 
 import numpy as np
 
-from .ears import read_typed_line
+from . import status
 from .errors import MentorError
 from .gemini import read_audio, text_part, user_step
+from .keyboard import read_typed_line
+from .kokoro_voice import KokoroVoice
+from .speakable import say_signs
 
-TYPE_MARK = "TYPE:"
+SPOKE_ALL = None        # nobody pressed Enter
+NORMAL_WORDS = 175      # the Mac voice says about this many words in a minute
 
 
-def split_reply(reply):
-    """Separate the words to say from the lines the user must type."""
-    to_say = []
-    to_type = []
-    for line in reply.splitlines():
-        line = line.strip()
-        if line.upper().startswith(TYPE_MARK):
-            to_type.append(line[len(TYPE_MARK):].strip())
-        elif line:
-            to_say.append(line.lstrip("# "))  # remove heading marks, but keep words like C#
+def clean_speech(part):
+    """Remove signs that sound strange when read aloud, but keep words like C#."""
+    return re.sub(r"\*\*|`", "", part.strip().lstrip("# ")).strip()
 
-    speech = " ".join(to_say)
-    speech = re.sub(r"[*`]", "", speech)  # signs that sound strange when read aloud
-    if to_type:
-        speech += " I have written what to type in the Terminal window."
-    return speech.strip(), to_type
+
+def show_notification(text):
+    """Show the hint in the corner of the screen, because Terminal may be hidden."""
+    if not shutil.which("osascript"):
+        return
+    script = ["-e", "on run argv",
+              "-e", 'display notification (item 1 of argv) with title "desk-mentor" '
+                    'sound name "Ping"',
+              "-e", "end run"]
+    subprocess.run(["osascript", *script, f"Teacher: {text}"], capture_output=True, timeout=10)
 
 
 class Voice:
@@ -41,21 +45,88 @@ class Voice:
         self.engine = settings["engine"]
         self.model = settings["gemini_model"]
         self.voice = settings["gemini_voice"]
+        self.speed = settings["kokoro_speed"]
+        self.kokoro = None
+        if self.engine == "kokoro":
+            try:
+                self.kokoro = KokoroVoice(settings["kokoro_voice"], self.speed)
+            except MentorError as error:
+                self._use_mac_voice("Kokoro", error)
+
+    def _use_mac_voice(self, broken, error):
+        status.note(f"({broken} voice does not work, so I use the Mac voice. {error})")
+        self.engine = "mac"
 
     def say(self, speech):
-        """Speak. Press Enter to skip it. Return the words you typed, if any.
+        return self.say_sentences(re.split(r"(?<=[.?!]) +", speech) if speech else [])
 
-        If the Gemini voice fails, the Mac's own voice takes over.
+    def say_sentences(self, sentences):
+        """Say sentences one by one. The AI may still be writing the last ones.
+
+        Press Enter to skip them. Return the words you typed, if any.
+        If the chosen voice fails, the Mac's own voice takes over.
         """
-        if not speech:
-            return ""
-        if self.engine == "gemini":
+        if self.engine == "kokoro":
+            return self._kokoro_say(sentences)
+        if self.engine == "gemini":  # one long text, because each request counts
+            speech = " ".join(sentences)
             try:
-                return self._gemini_say(speech)
+                return self._gemini_say(speech) or ""
             except MentorError as error:
-                print(f"  (Gemini voice failed, using the Mac voice from now on. {error})")
-                self.engine = "mac"
-        return self._mac_say(speech)
+                self._use_mac_voice("Gemini", error)
+                sentences = [speech]
+
+        typed = SPOKE_ALL
+        for sentence in sentences:
+            if typed is SPOKE_ALL:  # after a skip, only show the other sentences
+                typed = self._mac_say(sentence)
+        return typed or ""
+
+    def _kokoro_say(self, sentences):
+        """Make the next sentence while you hear this one, so there is little waiting."""
+        ready = queue.Queue()
+        skipped = threading.Event()
+
+        def make_sounds():
+            try:
+                for sentence in sentences:
+                    if skipped.is_set():
+                        continue
+                    try:
+                        sound = self.kokoro.make_sound(sentence)
+                    except Exception as error:
+                        sound = error
+                    ready.put((sentence, sound))
+                ready.put(None)  # that was the last one
+            except Exception as error:  # the AI failed, not the voice
+                ready.put(error)
+
+        maker = threading.Thread(target=make_sounds, daemon=True)
+        maker.start()
+        while True:
+            typed = wait_or_skip(ready.empty)
+            if typed is SPOKE_ALL:
+                item = ready.get()
+                if item is None:
+                    return ""
+                if isinstance(item, Exception):
+                    raise item
+                typed = self._play_or_use_mac(*item)
+            if typed is not SPOKE_ALL:
+                skipped.set()
+                maker.join()  # the other sentences are still shown
+                return typed
+
+    def _play_or_use_mac(self, sentence, sound):
+        if not isinstance(sound, Exception):
+            try:
+                status.set_state("speaking")
+                return play_sound(*sound)
+            except MentorError as error:
+                sound = error
+        if self.engine != "mac":
+            self._use_mac_voice("Kokoro", sound)
+        return self._mac_say(sentence)
 
     def _gemini_say(self, speech):
         answer = self.gemini.ask(
@@ -65,15 +136,18 @@ class Voice:
         sound = read_audio(answer)
         if not sound:
             raise MentorError("Gemini sent no sound.")
+        status.set_state("speaking")
         return play_wav(base64.b64decode(sound))
 
     def _mac_say(self, speech):
         if not shutil.which("say"):
             print("  (No voice on this computer. Please read the text.)")
-            return ""
+            return SPOKE_ALL
+        status.set_state("speaking")
         # The text goes in through stdin, so text that starts with "-" is safe.
-        speaker = subprocess.Popen(["say"], stdin=subprocess.PIPE, text=True)
-        speaker.stdin.write(speech)
+        speaker = subprocess.Popen(["say", "-r", str(int(NORMAL_WORDS * self.speed))],
+                                   stdin=subprocess.PIPE, text=True)
+        speaker.stdin.write(say_signs(speech))
         speaker.stdin.close()
         try:
             return wait_or_skip(lambda: speaker.poll() is None)
@@ -82,26 +156,33 @@ class Voice:
             speaker.wait()
 
 
-def wait_or_skip(is_speaking):
-    """Wait until the speech ends, or until you press Enter."""
-    while is_speaking():
+def wait_or_skip(is_busy):
+    """Wait until it is ready. Return SPOKE_ALL, or the words you typed to skip it."""
+    while is_busy():
         typed = read_typed_line()
         if typed is not None:
             return typed
         time.sleep(0.05)
-    return ""
+    return SPOKE_ALL
 
 
-def play_wav(data):
+def play_sound(samples, rate):
     import sounddevice
     try:
-        with wave.open(io.BytesIO(data)) as wav:
-            rate = wav.getframerate()
-            samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype=np.int16)
         sounddevice.play(samples, rate)
         try:
             return wait_or_skip(lambda: sounddevice.get_stream().active)
         finally:
             sounddevice.stop()
-    except (wave.Error, EOFError, ValueError, sounddevice.PortAudioError) as error:
+    except (ValueError, sounddevice.PortAudioError) as error:
         raise MentorError(f"I cannot play the sound. ({error})")
+
+
+def play_wav(data):
+    try:
+        with wave.open(io.BytesIO(data)) as wav:
+            rate = wav.getframerate()
+            samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype=np.int16)
+    except (wave.Error, EOFError) as error:
+        raise MentorError(f"I cannot play the sound. ({error})")
+    return play_sound(samples, rate)

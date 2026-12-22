@@ -6,14 +6,15 @@ You can also type while it listens. That is useful when the microphone fails.
 import base64
 import io
 import queue
-import select
 import sys
 import wave
 
 import numpy as np
 
+from . import status
 from .errors import MentorError
 from .gemini import data_part, read_text, text_part, user_step
+from .keyboard import read_typed_line
 
 SAMPLE_RATE = 16000
 BLOCK_SECONDS = 0.05
@@ -38,6 +39,15 @@ WRITE_WORDS = (
 )
 
 
+def sounds_like_voice(block):
+    """A voice is mostly deep sound, from 80 to 1000 Hz. A key press is mostly sharp sound."""
+    strength = np.abs(np.fft.rfft(block.astype(np.float64))) ** 2
+    pitch = np.fft.rfftfreq(len(block), 1 / SAMPLE_RATE)
+    everything = strength[pitch >= 80].sum()
+    deep = strength[(pitch >= 80) & (pitch <= 1000)].sum()
+    return everything > 0 and deep / everything > 0.5
+
+
 def loudness(block):
     return float(np.sqrt(np.mean(block.astype(np.float64) ** 2)))
 
@@ -51,6 +61,7 @@ class SpeechCatcher:
 
     def __init__(self, silence_seconds):
         self.silence_blocks = blocks_in(silence_seconds)
+        self.ignore_typing = False  # True while you write code next to the microphone
         self.learn_the_room_again()
 
     def learn_the_room_again(self):
@@ -72,6 +83,8 @@ class SpeechCatcher:
             return None
 
         is_loud = level > self.limit
+        if is_loud and self.ignore_typing:
+            is_loud = sounds_like_voice(block)
 
         if not self.recording:
             self.recent.append(block)
@@ -143,16 +156,6 @@ def find_microphone(wanted):
     return None
 
 
-def read_typed_line():
-    """Return a line you typed, or None if you typed nothing. It never waits."""
-    if not sys.stdin.isatty():
-        return None
-    ready, _, _ = select.select([sys.stdin], [], [], 0)
-    if not ready:
-        return None
-    return sys.stdin.readline().strip()
-
-
 def draw_bar(level, limit):
     """The bar is half full exactly at the limit. More than half full means speech."""
     filled = min(BAR_LENGTH, int(level / limit * BAR_LENGTH / 2))
@@ -172,6 +175,13 @@ class Ears:
         self.catcher = SpeechCatcher(settings["silence_seconds"])
         self.microphone = find_microphone(settings["microphone"])
 
+        self.rest_state = "listening"
+        self.watcher = None  # the live teacher, if you want one
+
+    def teacher_is_watching(self):
+        """While it watches, you are silent and typing for a long time. That is normal."""
+        return self.watcher is not None and self.watcher.watching
+
     def microphone_name(self):
         import sounddevice
         try:
@@ -180,28 +190,46 @@ class Ears:
             raise MentorError("I cannot find a microphone. Check System Settings, Sound, Input.")
 
     def listen(self):
-        """Wait until you speak or type, and return your words."""
+        """Wait until you speak or type, and return your words, or a hint from the teacher."""
         while True:
             self.catcher.forget_sound()
+            self.catcher.ignore_typing = self.teacher_is_watching()
+            self.rest_state = "watching" if self.teacher_is_watching() else "listening"
+            status.set_state(self.rest_state)
             result = self._run_microphone(self._hear_or_read)
             if isinstance(result, str):
                 return result
 
+            status.set_state("thinking")
             print("\n  I heard you. Writing down your words...")
             words = self.write_down(result)
             if words:
                 return words
-            print("  I could not understand that. Please say it again.")
+            if not self.teacher_is_watching():
+                status.note("I found no clear words. Please say it again.")
 
     def _hear_or_read(self, block):
         """Return typed words, or a finished recording, or None to keep listening."""
         typed = read_typed_line()
         if typed:
             return typed
+        if self.teacher_is_watching() and not self.catcher.recording:
+            hint = self.watcher.next_hint()
+            if hint:
+                return hint
         recording = self.catcher.add(block)
-        if self.catcher.limit:
+        self._show_hearing(block)
+        if self.catcher.limit and not self.teacher_is_watching():
             show_bar(loudness(block), self.catcher.limit)
         return recording
+
+    def _show_hearing(self, block):
+        if self.catcher.recording:
+            status.set_state("hearing")
+        else:
+            status.change_state("hearing", self.rest_state)
+        if self.catcher.limit:
+            status.tell("level", str(min(1.0, loudness(block) / self.catcher.limit / 4)))
 
     def learn_the_room(self):
         """Measure the room noise once, while you are quiet."""
@@ -239,9 +267,11 @@ class Ears:
                         mic_is_alive = True
                     if not mic_is_alive and blocks_heard > blocks_in(DEAD_MIC_SECONDS):
                         raise MentorError(DEAD_MIC_HELP)
-                    if blocks_heard == blocks_in(HINT_SECONDS) and not self.catcher.recording:
-                        print(f"\n  I hear no speech from {self.microphone_name()}.")
-                        print("  Speak closer to the Mac, or type your words and press Enter.")
+                    too_quiet = blocks_heard == blocks_in(HINT_SECONDS)
+                    silent = not self.catcher.recording and not self.teacher_is_watching()
+                    if too_quiet and silent:
+                        status.note(f"I hear no speech from {self.microphone_name()}. "
+                                    "Speak closer to the Mac, or type your words.")
 
                     result = use_block(block)
                     if result is not None:

@@ -1,0 +1,51 @@
+#!/bin/bash
+# Makes desk-mentor.app in your own Applications folder. Then Spotlight can start it.
+cd "$(dirname "$0")" || exit 1
+PROJECT="$(pwd)"
+APP="$HOME/Applications/desk-mentor.app"
+INFO="$APP/Contents/Info.plist"
+
+case "$PROJECT" in
+    *[\'\"\\]*) echo "Move the project to a folder without quotes in its name."; exit 1 ;;
+esac
+if [ -d "$APP" ]; then
+    echo "You already have $APP"
+    echo "Delete it first if you want a new one. macOS will then ask for its permissions again."
+    exit 1
+fi
+mkdir -p "$HOME/Applications"
+
+# A small AppleScript app starts desk-mentor. It stays open as long as desk-mentor runs, so
+# macOS knows that the microphone and the screen are used by "desk-mentor".
+osacompile -s -o "$APP" <<SCRIPT || exit 1
+on run
+    do shell script "'$PROJECT/start' > /dev/null 2>&1 &"
+end run
+
+on reopen
+    do shell script "'$PROJECT/start' > /dev/null 2>&1 &"
+end reopen
+
+on idle
+    try
+        do shell script "/usr/bin/pgrep -f '$(basename "$PROJECT")/[s]tart|[Pp]ython.* -m desk_mentor'"
+    on error
+        quit
+    end try
+    return 5
+end idle
+SCRIPT
+
+plutil -replace CFBundleIdentifier -string "in.shrinkhal.desk-mentor" "$INFO"
+plutil -replace CFBundleName -string "desk-mentor" "$INFO"
+plutil -replace LSUIElement -bool true "$INFO"
+plutil -replace NSMicrophoneUsageDescription -string "So you can talk to your mentor." "$INFO"
+plutil -remove CFBundleIconName "$INFO" 2>/dev/null
+plutil -replace CFBundleIconFile -string "desk-mentor" "$INFO"
+cp assets/desk-mentor.icns "$APP/Contents/Resources/desk-mentor.icns"
+codesign --force --deep --sign - "$APP" || exit 1
+
+echo "Done: $APP"
+echo "Start it from Spotlight (Command + Space, then type desk-mentor)."
+echo "The first time, macOS asks for the microphone and for Screen Recording. Allow both,"
+echo "then quit desk-mentor from its menu bar icon and start it again."

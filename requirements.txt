@@ -1,4 +1,7 @@
 numpy>=2.0
 pillow>=10.0
 requests>=2.31
+sherpa-onnx>=2.0.4
 sounddevice>=0.4.7
+pyside6-essentials>=6.10
+pyobjc-framework-cocoa>=11.0; sys_platform == "darwin"
