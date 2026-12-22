@@ -10,6 +10,7 @@ import re
 import numpy as np
 
 from . import download
+from .errors import MentorError
 from .settings import PROJECT_FOLDER
 
 NAME = "sherpa-onnx-whisper-base.en"
@@ -23,6 +24,14 @@ SHORTEST_VOICE_SECONDS = 0.25
 SOUND_NOTES = re.compile(r"[(\[*][^)\]*]*[)\]*]")  # Whisper writes (music) for sounds
 
 
+# Whisper learned from videos, so it writes these for a breath or a noise.
+INVENTED = {"", "you", "thanks for watching", "thank you for watching", "um", "uh", "hmm", "mm"}
+
+
+class Spoken(str):
+    """Words that you said. They may be misheard, but typed words are always exact."""
+
+
 def folder():
     return download.MODELS / NAME
 
@@ -33,8 +42,12 @@ def is_downloaded():
 
 def get():
     if is_downloaded():
-        print("The ears are already here.")
-        return
+        try:
+            Writer()
+            print("The ears are already here.")
+            return
+        except MentorError:
+            print("The files are broken, so I get them again.")
     download.get_package(ADDRESS, CHECKSUM, NAME, FILES, "210 MB")
     print("Done. From now on, your speech is written down on this Mac.")
 
@@ -68,11 +81,17 @@ class Writer:
     def __init__(self):
         import sherpa_onnx
         encoder, decoder, tokens = (str(folder() / file) for file in FILES)
-        self.whisper = sherpa_onnx.OfflineRecognizer.from_whisper(
-            encoder=encoder, decoder=decoder, tokens=tokens, num_threads=4)
+        try:
+            self.whisper = sherpa_onnx.OfflineRecognizer.from_whisper(
+                encoder=encoder, decoder=decoder, tokens=tokens, num_threads=4)
+        except (RuntimeError, ValueError):
+            raise MentorError("The speech model on this Mac is broken. "
+                              "Get it again with: ./start --get-ears")
 
     def write_down(self, samples):
         stream = self.whisper.create_stream()
         stream.accept_waveform(SAMPLE_RATE, as_numbers(samples))
         self.whisper.decode_stream(stream)
-        return SOUND_NOTES.sub("", stream.result.text).strip()
+        words = SOUND_NOTES.sub("", stream.result.text).strip()
+        plain = re.sub(r"[^\w ]", "", words.lower()).strip()
+        return "" if plain in INVENTED else words

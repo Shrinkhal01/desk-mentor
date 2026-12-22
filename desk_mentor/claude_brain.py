@@ -16,6 +16,7 @@ from .errors import MentorError
 from .hands import describe_tool
 
 TIMEOUT_SECONDS = 120
+FIRST_SIGN_SECONDS = 40      # Claude normally starts to answer in 2 to 6 seconds
 HANDS_TIMEOUT_SECONDS = 600  # real work takes longer than one answer
 TURNS_TO_RETELL = 10
 MOST_PICTURES = 15  # then start a fresh Claude, because old pictures use up your plan
@@ -26,6 +27,10 @@ YOUR TOOLS
 - If an action fails, observe first. It may be half done, so never type the same text twice.
 - Open apps and websites with desktop_act and semantic_action: launch_app or open_url.
 """
+
+
+class ClaudeStopped(MentorError):
+    """The claude program ended or was silent. A new one may work."""
 
 
 class ClaudeBrain:
@@ -42,6 +47,8 @@ class ClaudeBrain:
         self.process = None
         self.conversation = []  # used when Claude must start again
         self.pictures_sent = 0
+        self.interrupted = False  # you pressed Stop
+        self.got_answer = False   # it has already said something
 
     def get_ready(self):
         """Start Claude before your first question, so the first answer is faster."""
@@ -65,6 +72,15 @@ class ClaudeBrain:
         if self.pictures_sent >= MOST_PICTURES:
             self.close()
 
+        self.interrupted = self.got_answer = False
+        try:
+            return self._send_once(words, picture, on_piece)
+        except ClaudeStopped:
+            if self.interrupted or self.got_answer or self.hands:
+                raise  # with hands, some work may be done already, so you must decide
+            return self._send_once(words, picture, on_piece)
+
+    def _send_once(self, words, picture, on_piece):
         question = words
         if self.process is None or self.process.poll() is not None:
             self._start()
@@ -84,6 +100,7 @@ class ClaudeBrain:
 
     def interrupt(self):
         """Stop an answer that nobody will read. Another thread may call this."""
+        self.interrupted = True
         process = self.process
         if process:
             process.kill()
@@ -128,6 +145,10 @@ class ClaudeBrain:
             stderr=subprocess.DEVNULL, text=True, env=environment,
             cwd=tempfile.gettempdir())
 
+    def _kill_if_silent(self, process):
+        if not self.got_answer:
+            process.kill()
+
     def _retell_conversation(self):
         if not self.conversation:
             return ""
@@ -141,8 +162,12 @@ class ClaudeBrain:
     def _ask(self, content, on_piece=None):
         message = {"type": "user", "message": {"role": "user", "content": content}}
         seconds = HANDS_TIMEOUT_SECONDS if self.hands else TIMEOUT_SECONDS
-        alarm = threading.Timer(seconds, self.process.kill)
-        alarm.start()
+        process = self.process
+        alarms = [threading.Timer(seconds, process.kill)]
+        if not self.hands:
+            alarms.append(threading.Timer(FIRST_SIGN_SECONDS, self._kill_if_silent, [process]))
+        for alarm in alarms:
+            alarm.start()
         try:
             self.process.stdin.write(json.dumps(message) + "\n")
             self.process.stdin.flush()
@@ -150,8 +175,10 @@ class ClaudeBrain:
                 for doing in read_progress(line):
                     status.note(f"... {doing}")
                 piece = read_piece(line)
-                if piece and on_piece:
-                    on_piece(piece)
+                if piece:
+                    self.got_answer = True
+                    if on_piece:
+                        on_piece(piece)
                 result = read_result(line)
                 if result is not None:
                     return result
@@ -161,10 +188,11 @@ class ClaudeBrain:
             self.close()
             raise
         finally:
-            alarm.cancel()
+            for alarm in alarms:
+                alarm.cancel()
 
         self.close()
-        raise MentorError("Claude stopped before answering. Please ask again.")
+        raise ClaudeStopped("Claude stopped before answering. Please ask again.")
 
 
 def read_event(line):

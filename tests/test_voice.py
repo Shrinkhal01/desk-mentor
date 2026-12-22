@@ -1,5 +1,7 @@
 import io
+import sys
 import tarfile
+import types
 
 import pytest
 
@@ -155,3 +157,47 @@ def test_words_from_an_older_version_are_changed_once(monkeypatch, tmp_path):
     (tmp_path / "words.txt").write_text("old", encoding="utf-8")
     assert kokoro_voice.is_downloaded() and not (tmp_path / "words.txt").exists()
     assert "stack" in kokoro_voice.Words(tmp_path / "words.db")
+
+
+class Speakers(types.ModuleType):
+    class PortAudioError(Exception):
+        pass
+
+    def __init__(self, broken=0, never_ends=False):
+        super().__init__("sounddevice")
+        self.broken, self.never_ends, self.played, self.restarts = broken, never_ends, 0, 0
+
+    def play(self, samples, rate):
+        if self.broken:
+            self.broken -= 1
+            raise self.PortAudioError("no such device")
+        self.played += 1
+
+    def get_stream(self):
+        return types.SimpleNamespace(active=self.never_ends)
+
+    def stop(self):
+        pass
+
+    def _terminate(self):
+        self.restarts += 1
+
+    def _initialize(self):
+        pass
+
+
+@pytest.mark.parametrize("broken, never_ends, restarts", [(1, False, 1), (0, True, 0)])
+def test_unplugged_headphones_do_not_break_the_voice(monkeypatch, broken, never_ends, restarts):
+    speakers = Speakers(broken, never_ends)
+    monkeypatch.setitem(sys.modules, "sounddevice", speakers)
+    monkeypatch.setattr(voice, "EXTRA_PLAY_SECONDS", 0.1)
+    assert voice.play_sound([0] * 100, 1000) is voice.SPOKE_ALL
+    assert speakers.played == 1 and speakers.restarts == restarts
+
+
+def test_long_sentences_are_cut_at_commas_and_nothing_is_lost():
+    text = ("Your loop goes one step too far, so it reads past the end of the array, "
+            "and that is why you see an error, which looks strange at first.")
+    parts = voice.cut_long(text)
+    assert len(parts) == 2 and " ".join(parts) == text
+    assert voice.cut_long("No commas here at all") == ["No commas here at all"]

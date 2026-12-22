@@ -10,17 +10,22 @@ from .notes import Notes
 from .tools import NOTE_TOOLS, TOOLS, DeskDiveStopped, DeskDiveTools, describe
 
 MOST_ROUNDS = 40
+MOST_RESTARTS = 2  # of DeskDive, for one request
 TURNS_TO_REMEMBER = 10
 PICTURES_TO_KEEP = 1  # one is enough, and a smaller question gets a faster answer
 
 ASK_FOR_OK = "I need your OK for this step. Please click Confirm on the card. "
 NO_OK = ("I didn't get your OK, so I stopped. You have 10 seconds to click Confirm on the card. "
          "Say continue, and I'll ask again.")
-TOUCHED = "I stopped because you used the mouse or the keyboard. Say continue, and I'll go on."
+LET_GO = ("I can't start while the mouse is moving. Please let go of the mouse, "
+          "then say continue.")
 TOO_LONG = ("This is taking many steps, so I stopped to check with you. "
             "Tell me to go on if it looks right.")
 FAILED = ("It failed: {}. It may be half done. Look at this new picture first. For example, "
           "some letters may already be typed, so do not type them twice.")
+
+CRASHED = ("The program that clicks and types had to start again. This action was probably not "
+           "done. Look at this new picture before you go on.")
 
 
 class Stopped(Exception):
@@ -43,6 +48,7 @@ class GeminiWorker:
         self.say = None          # says a sentence at once, before the work is finished
         self.said_something = False
         self.must_end = False
+        self.restarts = 0
 
     def get_ready(self):
         """Connect to DeskDive before your first request, so the first action is faster."""
@@ -54,10 +60,10 @@ class GeminiWorker:
 
     def think(self, words, _picture, on_piece=None):
         """Do what the user asked, and return a short report."""
-        self.get_ready()
         self.say = on_piece
         self.said_something = False
         self.done_now = []
+        self.restarts = 0
         try:
             reply = self._work(words)
         except Stopped as reason:
@@ -103,16 +109,28 @@ class GeminiWorker:
             raise Stopped(NO_OK)
         try:
             if state == "off":
-                raise DeskDiveStopped("")
-            return self.tools.look()
+                picture = self._start_deskdive_again()
+            else:
+                self.get_ready()
+                picture = self.hands.first_look(self.tools.look)
         except DeskDiveStopped:
-            status.note("DeskDive had stopped. I'm starting it again...")
-            self.close()
-            self.hands.start()
-            self.get_ready()
-            return self.tools.look()
+            picture = self._start_deskdive_again()
         except ToolError as error:
             raise MentorError(f"DeskDive cannot see the screen. ({error})")
+        if picture is None:
+            raise Stopped(LET_GO)
+        return picture
+
+    def _start_deskdive_again(self):
+        """It crashed, or somebody closed it. Return a new picture."""
+        self.restarts += 1
+        if self.restarts > MOST_RESTARTS:
+            raise MentorError("DeskDive keeps stopping. Run: deskdive doctor")
+        status.note("DeskDive had stopped. I'm starting it again...")
+        self.close()
+        self.hands.start()
+        self.get_ready()
+        return self.hands.first_look(self.tools.look)
 
     def _do(self, call, is_last):
         """Do one action, and return the result for Gemini."""
@@ -129,9 +147,14 @@ class GeminiWorker:
                 # One new picture for each round is enough.
                 message = "Done. This is the screen now." if is_last else "Done."
                 picture = self.tools.look() if is_last else None
+        except DeskDiveStopped:
+            return result_step(call, CRASHED, self._start_deskdive_again())
         except ToolError as error:
-            if self.hands.is_stopped():
-                raise Stopped(TOUCHED)
+            state = self.hands.state()
+            if state == "off":
+                return result_step(call, CRASHED, self._start_deskdive_again())
+            if state in ("paused", "terminated"):
+                raise Stopped(self.hands.why_paused())
             print(f"      that did not work: {error}")
             return result_step(call, FAILED.format(error), self._look_again())
         self.actions_done += 1

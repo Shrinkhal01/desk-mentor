@@ -1,6 +1,7 @@
 """DOWNLOAD: gets a model once, checks that the file is right, and unpacks only what we need."""
 
 import hashlib
+import shutil
 import tarfile
 
 import requests
@@ -10,11 +11,14 @@ from .settings import PROJECT_FOLDER
 
 MODELS = PROJECT_FOLDER / "models"
 PIECE = 1024 * 1024
+ROOM_NEEDED = 1.5 * 1024 ** 3  # bytes on the disk, for the package and its files
 
 
 def get_package(address, checksum, name, needed_files, size):
     """Download the package called name, and put its needed files into models/name."""
     MODELS.mkdir(exist_ok=True)
+    if shutil.disk_usage(MODELS).free < ROOM_NEEDED:
+        raise MentorError("Your disk is almost full. Please make 1.5 GB of space first.")
     package = MODELS / "download.part"
     print(f"Getting {name} ({size}). This happens only once.")
     try:
@@ -54,6 +58,10 @@ def unpack(package, name, needed_files):
         for item in archive:
             file = missing.pop(item.name.removeprefix("./"), None)
             if file:
-                (folder / file).write_bytes(archive.extractfile(item).read())
+                # Give it the real name only when it is complete. Then a stop in the middle is safe.
+                unfinished = folder / f"{file}.part"
+                with archive.extractfile(item) as source, open(unfinished, "wb") as target:
+                    shutil.copyfileobj(source, target, PIECE)
+                unfinished.replace(folder / file)
     if missing:
         raise MentorError("The package does not have all its files.")

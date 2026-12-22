@@ -2,9 +2,11 @@
 
 import re
 import threading
+import traceback
 
 from . import status
 from .errors import LimitError, MentorError
+from .hearing import Spoken
 from .live_reply import TYPE_MARK, LiveReply
 from .voice import clean_speech, show_notification
 from .watcher import Hint
@@ -16,13 +18,19 @@ GOODBYE = {
     "stop using my mac", "close app", "close yourself", "turn off", "turn yourself off",
     "shut down", "go away", "thats all", "thats it", "that is all", "you can go", "you can stop",
     "you can close", "you can close app", "leave me alone", "stop desk mentor", "close desk mentor",
+    # A short "stop!" is often written down like this.
+    "stop this", "stop that", "stop there", "stop here", "stop me",
 }
 # Words that change nothing: "um, okay, you can close now please" is "you can close".
 SMALL_WORDS = {"um", "uh", "okay", "ok", "so", "please", "now", "for", "the", "hey", "well", "just",
                "today", "thanks", "thank", "yeah"}
 CLOSE_EYES = {"close your eyes"}
 OPEN_EYES = {"open your eyes"}
-CONTINUE = {"continue", "you can continue", "please continue"}
+CONTINUE = {"continue", "you can continue", "please continue", "continue please", "go on",
+            "continue working", "continue now"}
+# With hands, one spoken word is enough only if it is one of these.
+CLEAR_WORDS = CONTINUE | {"yes", "no", "okay", "ok", "yeah", "yep", "nope", "sure", "done",
+                          "undo", "again", "next", "back", "wait", "help", "hello", "hi"}
 
 PROBLEMS_BEFORE_STOPPING = 3
 
@@ -42,6 +50,11 @@ def is_goodbye(words):
     return False
 
 
+def is_unclear(words):
+    """True for one odd word, such as "k2". Speech programs write that for a cough or a "hmm"."""
+    return len(words.split()) == 1 and simplify(words) not in CLEAR_WORDS
+
+
 class Session:
     def __init__(self, get_words, eyes, brain, voice, hands=None, watcher=None):
         self.get_words = get_words  # a function: listens to the mic, or reads the keyboard
@@ -51,26 +64,22 @@ class Session:
         self.hands = hands          # None when it may only guide you
         self.watcher = watcher      # None unless you want a live teacher
         self.typed_early = ""       # words you typed while it was speaking
+        self.it_asked = False       # its last sentence was a question
 
     def run(self):
         if self.hands:
             self.reply("Hi! What should I do for you?")
+            self.it_asked = False  # one word is not enough for a first task
         elif self.watcher:
             self.reply("Hi! What are you working on? Tell me first, then I start watching.")
         else:
             self.reply("Hi! What do you want to do today?")
-        problems = 0
+        problems = 0  # only problems with listening. They could repeat for ever.
 
         while True:
             try:
                 words = self.typed_early or self.get_words()
                 self.typed_early = ""
-                if isinstance(words, Hint):
-                    self.give_hint(words)
-                    continue
-                if not words.strip():
-                    continue
-                keep_going = self.one_turn(words)
                 problems = 0
             except LimitError:
                 raise  # asking again does not help today
@@ -78,11 +87,31 @@ class Session:
                 problems += 1
                 status.note(f"PROBLEM: {error}")
                 if problems >= PROBLEMS_BEFORE_STOPPING:
-                    status.note("This keeps failing, so I am stopping. Run ./start --check")
+                    status.note("I still cannot hear you, so I am stopping. Run ./start --check")
                     return
                 continue
-            if not keep_going:
+
+            if not self.answer_safely(words):
                 return
+
+    def answer_safely(self, words):
+        """One failed answer never ends the session. Return False if the user said goodbye."""
+        try:
+            if isinstance(words, Hint):
+                self.give_hint(words)
+            elif words.strip():
+                return self.one_turn(words)
+        except LimitError:
+            raise
+        except MentorError as error:
+            status.note(f"PROBLEM: {error}")
+        except EOFError:
+            raise  # you pressed Stop
+        except Exception:
+            traceback.print_exc()  # it goes to run/log.txt
+            status.note("PROBLEM: Something broke inside me, and I wrote it in run/log.txt. "
+                        "Please ask again.")
+        return True
 
     def one_turn(self, words):
         """Return False when the user says goodbye."""
@@ -100,6 +129,10 @@ class Session:
         if command in OPEN_EYES:
             self.eyes.open = True
             self.reply("My eyes are open.")
+            return True
+
+        if self.hands and isinstance(words, Spoken) and is_unclear(words) and not self.it_asked:
+            self.reply(f'I heard only "{words}", so I did nothing. Please say it in a few words.')
             return True
 
         if self.hands and not self.hands_are_ready(command):
@@ -179,6 +212,7 @@ class Session:
                     code_was_shown = True
                 else:
                     speech = clean_speech(part)
+                    self.it_asked = speech.rstrip().endswith("?")
                     print(f"{name}{speech}", flush=True)
                     name = "        "
                     status.tell("mentor", speech)

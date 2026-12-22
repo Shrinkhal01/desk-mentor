@@ -13,8 +13,16 @@ class BusyError(MentorError):
         self.limit_seconds = limit_seconds  # how long its limit lasts, or 0 if it is only busy
 
 
+class SlowError(BusyError):
+    """The service took the question but does not answer."""
+
+
 class LimitError(MentorError):
     """The free Gemini limit is used up for every model, so asking again does not help."""
+
+
+class MicrophoneError(MentorError):
+    """The microphone is gone or silent. It may come back."""
 
 
 class ToolError(Exception):

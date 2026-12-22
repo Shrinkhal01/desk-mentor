@@ -66,11 +66,18 @@ def test_claude_uses_the_plan_and_not_the_api_key(claude):
 def test_claude_restarts_and_is_told_the_conversation(claude, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE", "crash_on_2")
     claude.think("my goal is linked lists", None)
-    with pytest.raises(MentorError):
-        claude.think("done", None)
-    again = json.loads(claude.think("are you there", None))
+    again = json.loads(claude.think("are you there", None))  # it crashes, and you see nothing
     assert again["turn"] == 1
     assert "my goal is linked lists" in again["text"] and "are you there" in again["text"]
+
+
+def test_with_hands_a_crash_is_never_repeated_by_itself(claude, monkeypatch):
+    """Some clicks may be done already. Doing them twice could do harm."""
+    monkeypatch.setenv("FAKE_CLAUDE", "crash_on_2")
+    claude.think("hello", None)
+    claude.hands = object()
+    with pytest.raises(MentorError, match="stopped"):
+        claude.think("send the mail", None)
 
 
 def test_claude_not_signed_in_tells_you_what_to_do(claude, monkeypatch):
@@ -82,6 +89,10 @@ def test_claude_not_signed_in_tells_you_what_to_do(claude, monkeypatch):
 def test_claude_that_hangs_is_stopped(claude, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE", "hang")
     monkeypatch.setattr(claude_brain, "TIMEOUT_SECONDS", 1)
+    with pytest.raises(MentorError, match="stopped"):
+        claude.think("hello", None)
+    monkeypatch.setattr(claude_brain, "TIMEOUT_SECONDS", 60)
+    monkeypatch.setattr(claude_brain, "FIRST_SIGN_SECONDS", 0.5)
     with pytest.raises(MentorError, match="stopped"):
         claude.think("hello", None)
 

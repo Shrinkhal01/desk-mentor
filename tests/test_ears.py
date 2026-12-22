@@ -1,4 +1,6 @@
 import io
+import sys
+import types
 import wave
 
 import numpy as np
@@ -6,6 +8,7 @@ import numpy as np
 import desk_mentor.ears as ears_file
 from desk_mentor.ears import (BLOCK_SIZE, SAMPLE_RATE, Ears, SpeechCatcher, blocks_in, draw_bar,
                               make_wav)
+from desk_mentor.errors import MentorError
 from tests.fakes import FakeGemini, spoken
 
 SETTINGS = {"engine": "gemini", "gemini_model": "m", "silence_seconds": 1.0, "microphone": ""}
@@ -131,3 +134,111 @@ def test_paused_means_no_microphone(monkeypatch):
         assert ears.listen() == "hello"
     finally:
         status.paused.clear()
+
+
+class FakeSoundLibrary(types.ModuleType):
+    """broken is how often opening the microphone still fails."""
+
+    class PortAudioError(Exception):
+        pass
+
+    def __init__(self, broken=0, silent=0):
+        super().__init__("sounddevice")
+        self.broken, self.silent, self.restarts = broken, silent, 0
+
+    def query_devices(self, *_):
+        return [{"name": "MacBook Air Microphone", "max_input_channels": 1}]
+
+    def stop(self):
+        pass
+
+    def _terminate(self):
+        self.restarts += 1
+
+    def _initialize(self):
+        pass
+
+    def InputStream(self, callback, blocksize, **_):
+        if self.broken > 0:
+            self.broken -= 1
+            raise self.PortAudioError("Device unavailable")
+        return FakeStream(callback, blocksize)
+
+
+class FakeStream:
+    def __init__(self, callback, blocksize):
+        self.callback, self.blocksize = callback, blocksize
+
+    def __enter__(self):
+        for _ in range(40):
+            self.callback(np.ones((self.blocksize, 1), dtype=np.int16), None, None, None)
+
+    def __exit__(self, *_):
+        pass
+
+
+def test_a_lost_microphone_comes_back(monkeypatch, capsys):
+    """Headphones unplugged, or the Mac was asleep."""
+    library = FakeSoundLibrary(broken=3)
+    monkeypatch.setitem(sys.modules, "sounddevice", library)
+    monkeypatch.setattr(ears_file, "LOOK_FOR_MIC_SECONDS", 0)
+    ears = Ears(FakeGemini([]), SETTINGS)
+    monkeypatch.setattr(ears_file, "read_typed_line",
+                        lambda: "typed" if library.broken == 0 and ears.catcher.recent else None)
+    assert ears.listen() == "typed"
+    shown = capsys.readouterr().out
+    assert library.restarts == 3 and "You can still type" in shown and "hear you again" in shown
+
+
+def test_you_can_type_while_the_microphone_is_lost(monkeypatch):
+    monkeypatch.setitem(sys.modules, "sounddevice", FakeSoundLibrary(broken=999))
+    ears = Ears(FakeGemini([]), SETTINGS)
+    monkeypatch.setattr(ears_file, "read_typed_line", lambda: "hello")
+    assert ears.listen() == "hello"
+
+
+def test_no_internet_while_writing_down_speech_does_not_end_the_session(monkeypatch, capsys):
+    ears = Ears(FakeGemini([MentorError("no internet"), spoken("hello")]), SETTINGS)
+    monkeypatch.setattr(ears, "_run_microphone", lambda _: np.ones(1600, dtype=np.int16))
+    monkeypatch.setattr(ears.detector, "is_voice", lambda samples: True)
+    assert ears.listen() == "hello" and "no internet" in capsys.readouterr().out
+
+
+class SlowWriter:
+    def __init__(self):
+        self.lengths = []
+
+    def write_down(self, samples):
+        self.lengths.append(len(samples) / SAMPLE_RATE)
+        return f"{len(self.lengths)}"
+
+
+def listen_to(monkeypatch, blocks):
+    ears = Ears(FakeGemini([]), SETTINGS | {"silence_seconds": 0.9})
+    ears.writer = SlowWriter()
+    monkeypatch.setattr(ears_file, "read_typed_line", lambda: None)
+    monkeypatch.setattr(ears.detector, "is_voice", lambda samples: True)
+    monkeypatch.setattr(ears, "_run_microphone", lambda use: next(
+        found for found in map(use, blocks) if found is not None))
+    ears.catcher.limit = 120
+    return ears.listen(), ears.writer.lengths
+
+
+def test_your_words_are_written_down_while_it_still_waits(monkeypatch):
+    words, lengths = listen_to(monkeypatch, sound(1, 2000) + sound(1.5, 20))
+    assert words == "1" and len(lengths) == 1  # written once, and before the silence was over
+
+
+def test_words_after_a_short_pause_are_not_lost(monkeypatch):
+    words, lengths = listen_to(
+        monkeypatch, sound(1, 2000) + sound(0.5, 20) + sound(1, 2000) + sound(1.5, 20))
+    assert lengths[-1] > 2.5 and words == str(len(lengths))
+
+
+def test_an_old_early_text_is_never_used_for_new_words(monkeypatch):
+    """A second long word came, and the voice became quiet only just before the end."""
+    ears = Ears(FakeGemini([]), SETTINGS | {"silence_seconds": 0.9})
+    ears.writer = SlowWriter()
+    ears.catcher.recording = sound(1, 2000)
+    ears._start_writing()
+    assert ears.write_down(np.zeros(SAMPLE_RATE * 5, dtype=np.int16)) == "2"

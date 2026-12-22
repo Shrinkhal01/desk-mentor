@@ -12,7 +12,11 @@ if arguments[:2] == ["session", "status"]:
     if not file.exists():
         sys.exit(4)
     state, mode = file.read_text().split()
-    print(json.dumps({"status": {"session": {"state": state}, "settings": {"mode": mode}}}))
+    session = {"state": state}
+    cause = Path(f"{file}.cause")
+    if state == "paused" and cause.exists():
+        session["pause_cause"] = cause.read_text()
+    print(json.dumps({"status": {"session": session, "settings": {"mode": mode}}}))
 elif arguments == ["session", "resume"]:
     file.write_text("ready " + file.read_text().split()[1])
 elif arguments[-2:] == ["daemon", "start"]:
@@ -25,6 +29,10 @@ elif arguments == ["mcp"]:
         answer = {"jsonrpc": "2.0", "id": request["id"]}
         details = request["params"].get("arguments", {})
         name = request["params"].get("name")
+        hand = Path(f"{file}.hand")  # how many pictures fail, because a hand moves the mouse
+        if name == "desktop_observe" and hand.exists() and int(hand.read_text()) > 0:
+            hand.write_text(str(int(hand.read_text()) - 1))
+            file.write_text("paused standard")
         state = file.read_text().split()[0]
         if request["method"] == "initialize":
             answer["result"] = {}

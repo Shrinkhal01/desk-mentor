@@ -151,3 +151,24 @@ Shrinkhal's feedback: "one ugly box", and no way to stop it. The log showed two 
 | A long technical limit message, again and again | "Used up until 1:30 PM", once, with the button "Use Claude" | An error must say what you can do now |
 
 **Not tested yet:** Whisper with Shrinkhal's real voice, and the transparent windows on the real Mac.
+
+## Phase 8: 10 rounds of breaking it on purpose
+
+Shrinkhal's log from this evening came first, because real use shows more than tests. 184 tests pass.
+
+| Round | Found | Fixed by | New rule |
+|---|---|---|---|
+| 1 | "open notes" failed twice. DeskDive pauses if the mouse moves while it takes a picture, and that cancelled the request | It waits until you let go, then goes on | A brake must stop work, not the start of it |
+| 2 | A sound was heard as "k2", and "k2" was typed. In the test, 1 of 3 single words was wrong | One odd spoken word does nothing. "Stop this" also stops | Never act on input that you do not understand |
+| 3 | A silent server: 181 seconds of waiting. A strange answer broke the session | Other model after 25 s, 50 s at most. No failed answer ends the session | Every wait needs an end |
+| 4 | A lost microphone ended the session. A lost speaker would play for ever | It looks for them again. You can type meanwhile | Devices come and go |
+| 5 | DeskDive stopped in the middle: "you used the mouse", which was wrong. A wrong setting gave a Python error | It starts again and goes on. The error names the line | Say the real reason, or none |
+| 6 | After 3 failures the teacher stopped watching for ever | It goes on more slowly, and checks what it missed | A short problem must have a short effect |
+| 7 | Waiting for work that could be done earlier | Writes during the silence, speaks from the first comma | Measure first, then speed up |
+| 8 | 345 answers in a row: no leak in memory, threads or files | Nothing to fix | Also write down what was fine |
+| 9 | Long sentences needed 140 MB more. A random test of the buttons found a crash with a strange number | Long sentences are cut. The number is checked | Let a program press the buttons |
+| 10 | Everything together: 5 of 5 lists, one spoken task with the real speech model | Nothing to fix | Finish with the whole thing |
+
+**Tried and not used**, because the numbers were worse: three other speech models, a small command detector (20 of 40 words found), and a compressed voice (half the memory, but 2.6 times slower).
+
+**Not tested yet:** all of this on the real Mac, with a real voice, real headphones and real sleep.

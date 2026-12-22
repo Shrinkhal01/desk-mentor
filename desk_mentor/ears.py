@@ -9,11 +9,12 @@ import queue
 import sys
 import time
 import wave
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import hearing, status
-from .errors import MentorError
+from . import audio, hearing, status
+from .errors import LimitError, MentorError, MicrophoneError
 from .gemini import data_part, read_text, text_part, user_step
 from .keyboard import read_typed_line
 
@@ -25,9 +26,11 @@ NOISE_CHECK_SECONDS = 0.5     # listen to the room first
 QUIETEST_SPEECH = 120         # loudness below this is never speech
 SPEECH_IS_LOUDER_BY = 3       # speech must be 3 times louder than the room
 HIGHEST_LIMIT = 1500          # normal speech always passes, even in a noisy room
+EARLY_SECONDS = 0.35          # start writing after this much silence, while we still wait
 MINIMUM_SPEECH_SECONDS = 0.3  # shorter sounds are clicks and coughs
 KEEP_BEFORE_SECONDS = 0.4     # so the first word is not cut off
 LONGEST_SPEECH_SECONDS = 60
+LOOK_FOR_MIC_SECONDS = 2      # after the microphone was lost
 DEAD_MIC_SECONDS = 8          # a working mic is never at exactly zero for this long
 HINT_SECONDS = 10             # if it hears nothing for this long, it shows some help
 BAR_LENGTH = 20
@@ -116,6 +119,10 @@ class SpeechCatcher:
             self.learn_the_room_again()
         return recording
 
+    def just_became_quiet(self):
+        """True once in every pause: perhaps you are finished. Then we can start to write."""
+        return bool(self.recording) and self.quiet_blocks == blocks_in(EARLY_SECONDS)
+
     def _learn_room_noise(self, level):
         self.room_levels.append(level)
         if len(self.room_levels) >= blocks_in(NOISE_CHECK_SECONDS):
@@ -146,7 +153,7 @@ def make_wav(samples):
     return file.getvalue()
 
 
-def find_microphone(wanted):
+def find_microphone(wanted, quiet=False):
     """Return the number of the first mic with this name, or None for the Mac's default."""
     if not wanted:
         return None
@@ -154,7 +161,8 @@ def find_microphone(wanted):
     for number, device in enumerate(sounddevice.query_devices()):
         if device["max_input_channels"] > 0 and wanted.lower() in device["name"].lower():
             return number
-    print(f"  (No microphone is called {wanted}, so I am using the default one.)")
+    if not quiet:
+        print(f"  (No microphone is called {wanted}, so I am using the default one.)")
     return None
 
 
@@ -184,8 +192,10 @@ class Ears:
     def __init__(self, gemini, settings):
         self.gemini = gemini
         self.model = settings["gemini_model"]
-        self.catcher = SpeechCatcher(settings["silence_seconds"])
-        self.microphone = find_microphone(settings["microphone"])
+        self.wanted_microphone = settings["microphone"]
+        self.silence_seconds = settings["silence_seconds"]
+        self.catcher = SpeechCatcher(self.silence_seconds)
+        self.microphone = find_microphone(self.wanted_microphone)
 
         self.detector = hearing.VoiceDetector()
         self.writer = None  # None means that Gemini writes down your words
@@ -195,6 +205,8 @@ class Ears:
             else:
                 status.note("Your speech goes to Gemini, and its free limit is small. "
                             "To do it on this Mac, run once: ./start --get-ears")
+        self.early = None  # (the length of the sound, its words), written while we still wait
+        self.helper = ThreadPoolExecutor(max_workers=1)
         self.rest_state = "listening"
         self.watcher = None  # the live teacher, if you want one
 
@@ -207,7 +219,7 @@ class Ears:
         try:
             return sounddevice.query_devices(self.microphone, "input")["name"]
         except (ValueError, sounddevice.PortAudioError):
-            raise MentorError("I cannot find a microphone. Check System Settings, Sound, Input.")
+            raise MicrophoneError("I cannot find a microphone. Check System Settings, Sound, Input.")
 
     def listen(self):
         """Wait until you speak or type, and return your words, or a hint from the teacher."""
@@ -216,10 +228,14 @@ class Ears:
             if typed:
                 return typed
             self.catcher.forget_sound()
+            self.early = None
             self.catcher.ignore_typing = self.teacher_is_watching()
             self.rest_state = "watching" if self.teacher_is_watching() else "listening"
             status.set_state(self.rest_state)
-            result = self._run_microphone(self._hear_or_read)
+            try:
+                result = self._run_microphone(self._hear_or_read)
+            except MicrophoneError as error:
+                result = self._wait_for_microphone(error)
             if result is PAUSED:
                 continue
             if isinstance(result, str):
@@ -229,11 +245,39 @@ class Ears:
 
             status.set_state("thinking")
             print("\n  I heard you. Writing down your words...")
-            words = self.write_down(result)
+            try:
+                words = self.write_down(result)
+            except LimitError:
+                raise
+            except MentorError as error:
+                status.note(f"PROBLEM: {error}")
+                continue
             if words:
-                return words
+                return hearing.Spoken(words)
             if not self.teacher_is_watching():
                 status.note("I found no clear words. Please say it again.")
+
+    def _wait_for_microphone(self, error):
+        """The microphone is lost. Typing still works, and we look for it until it is back."""
+        status.note(f"{error} You can still type. I'll listen again when it works.")
+        next_look = time.monotonic() + LOOK_FOR_MIC_SECONDS
+        while True:
+            typed = wait_while_paused() or read_typed_line()
+            if typed:
+                return typed
+            time.sleep(0.1)
+            if time.monotonic() < next_look:
+                continue
+            audio.restart()
+            self.microphone = find_microphone(self.wanted_microphone, quiet=True)
+            self.catcher.learn_the_room_again()
+            try:
+                self._run_microphone(lambda block: block.any() or None)
+            except MicrophoneError:
+                next_look = time.monotonic() + LOOK_FOR_MIC_SECONDS
+                continue
+            status.note("I can hear you again.")
+            return PAUSED  # start listening from the beginning
 
     def _hear_or_read(self, block):
         """Return typed words, or a finished recording, or None to keep listening."""
@@ -247,10 +291,19 @@ class Ears:
             if hint:
                 return hint
         recording = self.catcher.add(block)
+        if self.writer and self.catcher.just_became_quiet():
+            self._start_writing()
         self._show_hearing(block)
         if self.catcher.limit and not self.teacher_is_watching():
             show_bar(loudness(block), self.catcher.limit)
         return recording
+
+    def _start_writing(self):
+        """You are quiet for a moment. If you say nothing more, the words are ready at once."""
+        if self.early:
+            self.early[1].cancel()
+        sound = np.concatenate(self.catcher.recording)
+        self.early = (len(sound), self.helper.submit(self.writer.write_down, sound))
 
     def _show_hearing(self, block):
         if self.catcher.recording:
@@ -295,7 +348,7 @@ class Ears:
                     if block.any():
                         mic_is_alive = True
                     if not mic_is_alive and blocks_heard > blocks_in(DEAD_MIC_SECONDS):
-                        raise MentorError(DEAD_MIC_HELP)
+                        raise MicrophoneError(DEAD_MIC_HELP)
                     too_quiet = blocks_heard == blocks_in(HINT_SECONDS)
                     silent = not self.catcher.recording and not self.teacher_is_watching()
                     if too_quiet and silent:
@@ -306,13 +359,17 @@ class Ears:
                     if result is not None:
                         return result
         except queue.Empty:
-            raise MentorError("The microphone stopped sending sound. Was it unplugged?")
+            raise MicrophoneError("The microphone stopped sending sound. Was it unplugged?")
         except (ValueError, sounddevice.PortAudioError) as error:
-            raise MentorError(f"I cannot use the microphone. ({error})")
+            raise MicrophoneError(f"I cannot use the microphone. ({error})")
 
     def write_down(self, samples):
         if self.writer:
-            return self.writer.write_down(samples)
+            early, self.early = self.early, None
+            silence = blocks_in(self.silence_seconds - EARLY_SECONDS) * BLOCK_SIZE
+            if early and len(samples) - early[0] <= silence:  # you said nothing more
+                return early[1].result()
+            return self.helper.submit(self.writer.write_down, samples).result()
         sound = base64.b64encode(make_wav(samples)).decode()
         step = user_step(text_part("Write down this speech."),
                          data_part("audio", "audio/wav", sound))

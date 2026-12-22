@@ -110,8 +110,13 @@ def is_downloaded():
 def get():
     """Get the voice from the sherpa-onnx page on GitHub."""
     if is_downloaded():
-        print("The Kokoro voice is already here.")
-        return
+        try:
+            KokoroVoice("am_michael")
+            print("The Kokoro voice is already here.")
+            return
+        except MentorError:
+            print("The files are broken, so I get them again.")
+            (FOLDER / WORDS_FILE).unlink(missing_ok=True)
     download.get_package(URL, CHECKSUM, NAME, NEEDED_FILES, "350 MB")
     make_words_file()
     print("Done. The Kokoro voice is ready.")
@@ -134,7 +139,11 @@ class KokoroVoice:
             model=str(FOLDER / "model.onnx"), voices=str(FOLDER / "voices.bin"),
             tokens=str(FOLDER / "tokens.txt"), lexicon=str(FOLDER / ONE_WORD_FILE))
         model = sherpa_onnx.OfflineTtsModelConfig(kokoro=kokoro, num_threads=4)
-        self.engine = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=model))
+        try:
+            self.words.sounds("hello")
+            self.engine = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=model))
+        except (RuntimeError, ValueError, sqlite3.Error):
+            raise MentorError("Its files are broken. Get them again with: ./start --get-voice")
         self.how = sherpa_onnx.GenerationConfig()
         self.how.sid = self.number
         self.how.speed = speed

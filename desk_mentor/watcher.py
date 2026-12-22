@@ -7,11 +7,12 @@ when the screen has really changed and you have stopped typing for a moment.
 import queue
 import threading
 import time
+import traceback
 
 import numpy as np
 
 from . import status
-from .errors import MentorError
+from .errors import LimitError, MentorError
 from .eyes import to_pixels
 from .mac import seconds_since_input
 
@@ -21,7 +22,8 @@ DIFFERENT = 40                # how much a pixel must change to count
 CURSOR_PIXELS = 15            # a blinking cursor changes about this many pixels
 ENOUGH_PIXELS = 40            # about one new word
 LONGEST_TYPING_SECONDS = 45   # look anyway if you never stop typing
-PROBLEMS_BEFORE_STOPPING = 3
+PROBLEMS_BEFORE_RESTING = 3
+REST_SECONDS = 20             # then it tries only this often, until it works again
 QUIET_SECONDS = 5             # after this long without a key or the mouse, it looks less often
 SECONDS_BETWEEN_QUIET_LOOKS = 10
 TERMINAL_SECONDS = 0.3        # Terminal needs a moment to show a new line
@@ -50,6 +52,7 @@ class ChangeDetector:
     def start_again(self):
         """Forget the old picture. The next one is the new starting point."""
         self.checked = None
+        self.checked_before = None
         self.previous = None
         self.moved_at = 0
         self.has_change = False  # something is new, but it was not checked yet
@@ -81,11 +84,17 @@ class ChangeDetector:
         if not stopped_typing and not typing_for_long:
             return False
 
+        self.checked_before = self.checked
         self.checked = picture.copy()
         self.has_change = False
         self.started_at = None
         self.last_check = now
         return True
+
+    def was_not_checked(self):
+        """The AI did not answer, so this change is still new."""
+        self.checked = self.checked_before
+        self.has_change = True
 
     def ignore_change(self, before, after):
         """We changed the screen ourselves. That must not count as your work."""
@@ -170,22 +179,39 @@ class Watcher:
         self.must_start_again.set()
 
     def _run(self):
-        while not self.finished.wait(LOOK_EVERY_SECONDS):
+        while not self.finished.wait(self._seconds_to_wait()):
             if status.paused.is_set():
                 self.must_start_again.set()
                 continue
             try:
                 self.look_once(time.monotonic())
-                self.problems = 0
-            except MentorError as error:
-                self.problems += 1
-                if self.problems >= PROBLEMS_BEFORE_STOPPING:
-                    self.hints.put(Hint(f"I cannot watch any more. {error}"))
-                    return
-            except Exception:
+                if not self.detector.has_change:
+                    self._it_works()  # nothing waits for an answer
+            except LimitError as error:
+                self.hints.put(Hint(f"I cannot watch any more. {error}"))
+                self.watching = False
+                return
+            except Exception as error:
                 if self.finished.is_set():
                     return  # the brain was closed while it was looking. That is fine.
-                raise
+                self._after_problem(error)
+
+    def _seconds_to_wait(self):
+        return REST_SECONDS if self.problems >= PROBLEMS_BEFORE_RESTING else LOOK_EVERY_SECONDS
+
+    def _after_problem(self, error):
+        """The internet may be gone for a moment. Tell it once, and try again more slowly."""
+        if not isinstance(error, MentorError):
+            traceback.print_exc()  # it goes to run/log.txt
+            error = "Something broke inside me."
+        self.problems += 1
+        if self.problems == PROBLEMS_BEFORE_RESTING:
+            self.hints.put(Hint(f"I cannot see your work right now. {error} I'll keep trying."))
+
+    def _it_works(self):
+        if self.problems >= PROBLEMS_BEFORE_RESTING:
+            self.hints.put(Hint("I can see your work again."))
+        self.problems = 0
 
     def look_once(self, now):
         if self.must_start_again.is_set():
@@ -212,6 +238,9 @@ class Watcher:
             status.change_state("watching", "looking")
             try:
                 hint = read_answer(self.brain.check(CHECK, self.eyes.encode(photo)))
+            except Exception:
+                self.detector.was_not_checked()
+                raise
             finally:
                 status.change_state("looking", "watching")
         # If we talked while the AI was looking, this answer is already old.

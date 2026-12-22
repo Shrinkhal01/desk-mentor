@@ -313,3 +313,33 @@ def test_it_looks_less_often_when_you_do_nothing():
     for second in range(60, 70):
         watcher.look_once(second)
     assert len(looks) == 16
+
+
+def test_the_teacher_goes_on_after_the_internet_was_gone(monkeypatch):
+    """The mistake that you made in the meantime must not be lost."""
+    monkeypatch.setattr("desk_mentor.watcher.LOOK_EVERY_SECONDS", 0.01)
+    monkeypatch.setattr("desk_mentor.watcher.REST_SECONDS", 0.05)
+    eyes, brain = Eyes(), Brain(MentorError("no internet"))
+    watcher = Watcher(eyes, brain, {"pause_seconds": 0.01, "seconds_between_checks": 0.02})
+    watcher.start()
+    time.sleep(0.1)
+    eyes.text = "for (int i = 0; i <= n; i++)"
+    time.sleep(0.5)
+    assert "no internet" in watcher.next_hint() and watcher.next_hint() is None
+    brain.answer = "STOP: Check the loop."
+    time.sleep(0.4)
+    watcher.stop()
+    assert {watcher.next_hint(), watcher.next_hint()} == {"Check the loop.",
+                                                          "I can see your work again."}
+
+
+def test_a_bug_while_looking_does_not_end_the_watching(monkeypatch, capsys):
+    monkeypatch.setattr("desk_mentor.watcher.LOOK_EVERY_SECONDS", 0.01)
+    eyes = Eyes()
+    take_photo, broken = eyes.take_photo, [1, 1]
+    eyes.take_photo = lambda: broken.pop() / 0 if broken else take_photo()
+    watcher = Watcher(eyes, Brain(), SETTINGS)
+    watcher.start()
+    time.sleep(0.3)
+    watcher.stop()
+    assert watcher.detector.checked is not None and "ZeroDivisionError" in capsys.readouterr().err

@@ -12,9 +12,44 @@ PROJECT_FOLDER = Path(__file__).resolve().parent.parent
 KEYCHAIN_NAME = "desk-mentor-gemini"
 
 
-def load_settings():
-    with open(PROJECT_FOLDER / "settings.toml", "rb") as file:
-        return tomllib.load(file)
+# Used when a line is missing in settings.toml. They also say if a value is text or a number.
+DEFAULTS = {
+    "gemini": {"backup_models": ["gemini-3.1-flash-lite"]},
+    "ears": {"microphone": "", "silence_seconds": 0.9, "engine": "mac",
+             "gemini_model": "gemini-3.1-flash-lite"},
+    "eyes": {"max_side": 1600},
+    "brain": {"gemini_model": "gemini-3.8-flash", "claude_model": "sonnet",
+              "claude_effort": "low", "claude_billing": "plan"},
+    "teacher": {"pause_seconds": 1.5, "seconds_between_checks": 8},
+    "hands": {"ask_before": "risky"},
+    "voice": {"engine": "kokoro", "kokoro_speed": 1.2, "kokoro_voice": "am_michael",
+              "gemini_model": "gemini-3.8-flash-lite-tts", "gemini_voice": "Kore"},
+}
+
+
+def load_settings(file=PROJECT_FOLDER / "settings.toml"):
+    try:
+        yours = tomllib.loads(file.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        yours = {}
+    except (OSError, ValueError) as error:  # the error says the line number
+        raise MentorError(f"I cannot read settings.toml. {error}")
+    return {part: {name: choose_value(yours, part, name, default)
+                   for name, default in values.items()}
+            for part, values in DEFAULTS.items()}
+
+
+def choose_value(yours, part, name, default):
+    group = yours.get(part, {})
+    value = group.get(name, default) if isinstance(group, dict) else default
+    is_number = isinstance(default, (int, float))
+    wanted = (int, float) if is_number else type(default)
+    if not isinstance(value, wanted) or isinstance(value, bool):
+        kind = {str: "a text in quotes", list: "a list"}.get(type(default), "a number")
+        raise MentorError(f"In settings.toml, {name} under [{part}] must be {kind}.")
+    if is_number and value <= 0:
+        raise MentorError(f"In settings.toml, {name} under [{part}] must be more than 0.")
+    return value
 
 
 def load_guide():

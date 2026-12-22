@@ -5,10 +5,11 @@ import time
 
 import requests
 
-from .errors import BusyError, LimitError, MentorError
+from .errors import BusyError, LimitError, MentorError, SlowError
 
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
-TIMEOUT_SECONDS = 60
+CONNECT_SECONDS = 5
+ANSWER_SECONDS = 25       # a normal answer takes 2 to 8 seconds
 TRIES = 3
 REST_SECONDS = 300        # leave a busy model alone for 5 minutes
 LONG_SECONDS = 600         # a limit that lasts longer than this is a limit for the day
@@ -47,7 +48,7 @@ class Gemini:
 
         if answer.get("status") in ("failed", "cancelled"):
             raise MentorError("Gemini could not finish that answer. Please ask again.")
-        return answer.get("steps") or []
+        return [step for step in answer.get("steps") or [] if isinstance(step, dict)]
 
     def _send_to_first_free(self, models, body):
         """Try the models in order, and skip the ones that are resting."""
@@ -63,6 +64,8 @@ class Gemini:
             try:
                 answer = self._send(body, TRIES if is_last else 1)
             except BusyError as error:
+                if isinstance(error, SlowError) and isinstance(problem, SlowError):
+                    raise  # two slow models: it is the internet, so do not keep you waiting
                 problem = error
                 busy_until[name] = time.time() + (error.limit_seconds or REST_SECONDS)
                 continue
@@ -82,7 +85,11 @@ class Gemini:
             if attempt > 0:
                 time.sleep(attempt * 0.5)
             try:
-                reply = self.web.post(URL, json=body, headers=headers, timeout=TIMEOUT_SECONDS)
+                reply = self.web.post(URL, json=body, headers=headers,
+                                      timeout=(CONNECT_SECONDS, ANSWER_SECONDS))
+            except requests.ReadTimeout:
+                # Do not wait again for this model. Another one may be faster.
+                raise SlowError("Gemini takes too long to answer. Please ask again.")
             except requests.RequestException:
                 problem = MentorError("I cannot reach Gemini. Check your internet connection.")
                 continue
@@ -97,12 +104,19 @@ class Gemini:
                 raise BusyError(explain_error(reply), limit_seconds=limit_seconds(reply))
             if reply.status_code != 200:
                 raise MentorError(explain_error(reply))
-            try:
-                return reply.json()
-            except ValueError:
-                problem = MentorError("Gemini sent an answer I cannot read. Please try again.")
+            answer = read_json(reply)
+            if isinstance(answer, dict):
+                return answer
+            problem = MentorError("Gemini sent an answer I cannot read. Please try again.")
 
         raise problem
+
+
+def read_json(reply):
+    try:
+        return reply.json()
+    except ValueError:
+        return None
 
 
 def stop_at_the_limit(models):

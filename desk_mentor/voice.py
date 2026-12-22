@@ -12,7 +12,7 @@ import wave
 
 import numpy as np
 
-from . import status
+from . import audio, status
 from .errors import MentorError
 from .gemini import read_audio, text_part, user_step
 from .keyboard import read_typed_line
@@ -20,12 +20,25 @@ from .kokoro_voice import KokoroVoice
 from .speakable import say_signs
 
 SPOKE_ALL = None        # nobody pressed Enter
+LONGEST_PART = 80       # letters
+EXTRA_PLAY_SECONDS = 2
 NORMAL_WORDS = 175      # the Mac voice says about this many words in a minute
 
 
 def clean_speech(part):
     """Remove signs that sound strange when read aloud, but keep words like C#."""
     return re.sub(r"\*\*|`", "", part.strip().lstrip("# ")).strip()
+
+
+def cut_long(sentence):
+    """Cut a long sentence at its commas. Short parts are ready sooner and need less memory."""
+    parts = [""]
+    for piece in re.split(r"(?<=[,;:]) +", sentence):
+        if parts[-1] and len(parts[-1]) + len(piece) > LONGEST_PART:
+            parts.append(piece)
+        else:
+            parts[-1] = f"{parts[-1]} {piece}".strip()
+    return parts
 
 
 def show_notification(text):
@@ -90,13 +103,14 @@ class Voice:
         def make_sounds():
             try:
                 for sentence in sentences:
-                    if skipped.is_set():
-                        continue
-                    try:
-                        sound = self.kokoro.make_sound(sentence)
-                    except Exception as error:
-                        sound = error
-                    ready.put((sentence, sound))
+                    for part in cut_long(sentence):
+                        if skipped.is_set():
+                            break
+                        try:
+                            sound = self.kokoro.make_sound(part)
+                        except Exception as error:
+                            sound = error
+                        ready.put((part, sound))
                 ready.put(None)  # that was the last one
             except Exception as error:  # the AI failed, not the voice
                 ready.put(error)
@@ -167,15 +181,26 @@ def wait_or_skip(is_busy):
 
 
 def play_sound(samples, rate):
+    """If it fails, headphones were perhaps unplugged. So look for the speakers and try again."""
     import sounddevice
-    try:
-        sounddevice.play(samples, rate)
+    for last_try in (False, True):
         try:
-            return wait_or_skip(lambda: sounddevice.get_stream().active)
-        finally:
-            sounddevice.stop()
-    except (ValueError, sounddevice.PortAudioError) as error:
-        raise MentorError(f"I cannot play the sound. ({error})")
+            return play_once(sounddevice, samples, rate)
+        except (ValueError, sounddevice.PortAudioError) as error:
+            if last_try:
+                raise MentorError(f"I cannot play the sound. ({error})")
+            audio.restart()
+
+
+def play_once(sounddevice, samples, rate):
+    # A speaker that disappears never says that it is finished, so the clock decides too.
+    end = time.monotonic() + len(samples) / rate + EXTRA_PLAY_SECONDS
+    sounddevice.play(samples, rate)
+    try:
+        return wait_or_skip(
+            lambda: sounddevice.get_stream().active and time.monotonic() < end)
+    finally:
+        sounddevice.stop()
 
 
 def play_wav(data):

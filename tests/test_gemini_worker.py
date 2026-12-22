@@ -59,7 +59,7 @@ def test_opens_the_app_and_does_the_whole_task(work):
 
 def test_a_failed_action_is_reported_to_gemini(work):
     reply, _, gemini, _ = work([
-        [call("open_app", app="Missing App")], [call("fly")], [call("click", x=1)],
+        [call("open_app", app="Missing App")], [call("fly")], [call("wait", seconds="soon")],
         spoken("I could not find it.")])
     results = [step["result"][0]["text"] for step in gemini.questions[-1]["steps"]
                if step["type"] == "function_result"]
@@ -125,7 +125,7 @@ def results_of(gemini):
 
 def test_it_waits_for_your_ok_and_then_goes_on(work, desk, monkeypatch):
     news = []
-    clock = SimpleNamespace(sleep=lambda _: desk.write_text("ready standard"))  # you click
+    clock = SimpleNamespace(monotonic=time.monotonic, sleep=lambda _: desk.write_text("ready standard"))  # you click
     monkeypatch.setattr(hands_file, "time", clock)
     monkeypatch.setattr(hands_file.news, "listeners", [lambda *item: news.append(item)])
     reply, done, _, _ = work([[call("type_text", text="needs ok")],
@@ -135,7 +135,7 @@ def test_it_waits_for_your_ok_and_then_goes_on(work, desk, monkeypatch):
 
 
 def test_a_closed_card_is_explained_and_you_can_continue(work, desk, monkeypatch):
-    clock = SimpleNamespace(sleep=lambda _: desk.write_text("paused standard"))
+    clock = SimpleNamespace(monotonic=time.monotonic, sleep=lambda _: desk.write_text("paused standard"))
     monkeypatch.setattr(hands_file, "time", clock)
     reply, done, gemini, worker = work([
         [call("type_text", text="needs ok"), call("type_text", text="more")]])
@@ -149,7 +149,7 @@ def test_a_closed_card_is_explained_and_you_can_continue(work, desk, monkeypatch
 
 
 def test_you_hear_about_the_card_at_once(work, desk, monkeypatch):
-    clock = SimpleNamespace(sleep=lambda _: desk.write_text("ready standard"))
+    clock = SimpleNamespace(monotonic=time.monotonic, sleep=lambda _: desk.write_text("ready standard"))
     monkeypatch.setattr(hands_file, "time", clock)
     _, _, gemini, worker = work([spoken("Hello.")])
     gemini.answers += [[call("type_text", text="needs ok")], spoken("All done.")]
@@ -162,3 +162,28 @@ def test_after_a_failed_action_gemini_sees_the_screen(work):
     _, _, gemini, _ = work([[call("open_app", app="Missing App")], spoken("No.")])
     words, picture = results_of(gemini)[0]
     assert "half done" in words["text"] and picture["type"] == "image"
+
+
+def test_a_hand_on_the_mouse_does_not_cancel_the_request(work, desk, monkeypatch):
+    """From the log of 22 December: "open notes" failed twice, before anything was done."""
+    monkeypatch.setattr(hands_file, "HAND_CHECK_SECONDS", 0)
+    (desk.parent / "state.hand").write_text("3")
+    reply, _, _, _ = work([spoken("Notes is open.")])
+    assert reply == "Notes is open."
+
+
+def test_a_hand_that_never_stops_gets_a_clear_message(work, desk, monkeypatch):
+    monkeypatch.setattr(hands_file, "HAND_CHECK_SECONDS", 0)
+    monkeypatch.setattr(hands_file, "LET_GO_SECONDS", 0.2)
+    (desk.parent / "state.hand").write_text("9999")
+    reply, done, gemini, _ = work([spoken("Never asked.")])
+    assert "let go of the mouse" in reply and not done and not gemini.questions
+
+
+@pytest.mark.parametrize("cause, words", [
+    ("physical_takeover", "you used the mouse"), ("monitor_lost", "Move the mouse"),
+    ("no_progress", "nothing changed")])
+def test_it_says_the_real_reason_for_a_pause(work, desk, cause, words):
+    (desk.parent / "state.cause").write_text(cause)
+    reply, _, _, _ = work([[call("type_text", text="touch the mouse")]])
+    assert words in reply

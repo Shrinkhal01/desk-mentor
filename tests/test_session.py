@@ -3,6 +3,7 @@ import pytest
 from desk_mentor.errors import MentorError
 from desk_mentor.eyes import Eyes as RealEyes
 from desk_mentor.eyes import Photo
+from desk_mentor.hearing import Spoken
 from desk_mentor.live_reply import LiveReply
 from desk_mentor.session import Session, is_goodbye
 from desk_mentor.voice import Voice, clean_speech, wait_or_skip
@@ -46,8 +47,28 @@ def test_one_problem_does_not_end_the_session():
     assert len(brain.seen) == 3
 
 
-def test_stops_after_three_problems_in_a_row(capsys):
-    run(["a", "b", "c", "d"], Brain(fail_on=[1, 2, 3]))
+def test_failed_answers_never_end_the_session(capsys):
+    """The internet may be gone for some minutes."""
+    brain = Brain(fail_on=[1, 2, 3, 4, 5])
+    run(["a", "b", "c", "d", "e", "f", "bye"], brain)
+    assert len(brain.seen) == 6 and "git status" in capsys.readouterr().out
+
+
+def test_a_bug_inside_does_not_end_the_session(capsys):
+    class Broken(Brain):
+        def think(self, words, picture, on_piece=None):
+            self.seen.append(words)
+            raise KeyError("a bug")
+    brain = Broken()
+    run(["a", "b", "bye"], brain)
+    shown = capsys.readouterr()
+    assert brain.seen == ["a", "b"] and "ask again" in shown.out and "KeyError" in shown.err
+
+
+def test_it_stops_when_it_can_never_hear_you(capsys):
+    def broken_ears():
+        raise MentorError("no microphone")
+    Session(broken_ears, Eyes(), Brain(), None).run()
     assert "--check" in capsys.readouterr().out
 
 
@@ -181,3 +202,51 @@ def test_these_words_close_it(words):
 ])
 def test_these_words_do_not_close_it(words):
     assert not is_goodbye(words)
+
+
+class ReadyHands:
+    def ready(self):
+        return True
+
+    def resume(self):
+        pass
+
+
+def run_with_hands(lines, brain):
+    lines = iter(lines)
+    Session(lambda: next(lines), Eyes(), brain, None, hands=ReadyHands()).run()
+
+
+def test_one_odd_spoken_word_does_nothing_on_the_mac(capsys):
+    """From the log of 22 December: a noise was heard as "k2", and "k2" was typed."""
+    brain = Brain()
+    run_with_hands([Spoken("k2"), Spoken("Continue."), "k2", Spoken("open notes"), "bye"], brain)
+    assert [words for words, _ in brain.seen] == ["Continue.", "k2", "open notes"]
+    assert 'I heard only "k2"' in capsys.readouterr().out
+
+
+def test_one_word_is_fine_as_an_answer_to_a_question():
+    class Asks(Brain):
+        def think(self, words, picture, on_piece=None):
+            super().think(words, picture)
+            return "Which app do you want?"
+    brain = Asks()
+    run_with_hands(["open it", Spoken("Notes."), "bye"], brain)
+    assert [words for words, _ in brain.seen] == ["open it", "Notes."]
+
+
+@pytest.mark.parametrize("words", ["Stop this", "Stop there.", "Stop me", "Okay, stop that."])
+def test_a_badly_heard_stop_still_stops(words):
+    assert is_goodbye(words)
+    assert not is_goodbye("stop that loop at n")
+
+
+def test_a_long_first_sentence_starts_at_the_comma():
+    live = LiveReply()
+    live.add("Your loop goes one step too far, so it reads past the end, and that is ")
+    assert live.parts.get_nowait() == "Your loop goes one step too far," and live.parts.empty()
+    live.finish()
+    assert list(live) == ["so it reads past the end, and that is"]
+    short = LiveReply()
+    short.add("Yes, that is right. ")
+    assert short.parts.get_nowait() == "Yes, that is right."

@@ -45,7 +45,7 @@ Remember the parts: **EEBVH** = "**E**very **E**lephant **B**rings **V**egetable
 - This circle is called an **agent loop**. **Example:** open Notes, cmd+n, type "milk, eggs", look, report = 3 actions and 4 questions to Gemini.
 - Gemini cannot click by itself. It answers with a **function call** like `click(x=250, y=500)`, and our code does it.
 - Gemini counts from 0 to 1000 and DeskDive from 0 to 1, so 250 becomes 0.25.
-- Only the **2 newest pictures** are sent, **because** every picture is paid for again in each round.
+- Only the **newest picture** is sent, **because** every picture is paid for again in each round.
 - DeskDive can answer **"reviewing"**. This means "I wait for the user", **not** "done". The card closes after 10 seconds, and a click or key anywhere else also closes it.
 - After a failed action, Gemini gets a **new picture**, **because** half of the letters may already be typed. **Example:** "mi" + "milk" became "mimilk".
 - It stops after **40 rounds**, **because** a confused AI must not click for ever.
@@ -65,6 +65,8 @@ Remember the parts: **EEBVH** = "**E**very **E**lephant **B**rings **V**egetable
 | One click | 1.1 s | 0.7 s | no second check, faster mouse |
 | Question to Gemini | 163 KB | 96 KB | only the newest picture |
 | Memory with the voice | 938 MB | 654 MB | the dictionary stays on the disk |
+| Writing down your words | 0.3 s after the silence | 0 s | it starts during the silence |
+| First sound of a long sentence | 1.3 s | about 0.7 s | the voice starts at the comma |
 | Work for screenshots | 8.7% | 3.9% | JPEG, and fewer looks when you do nothing |
 
 These numbers are from the test computer. A Mac has other numbers.
@@ -109,7 +111,15 @@ These numbers are from the test computer. A Mac has other numbers.
 
 ## Session (`session.py`)
 - One loop: hear -> look -> think -> speak.
-- One problem does not end it. Three problems in a row do, **because** then something is really broken.
+- A failed answer never ends it, **because** the internet may be back in a minute. Only ears that never work end it.
+- With hands on, one odd spoken word does nothing, **because** a cough was once heard as "k2" and typed. Typed words are always used, **because** they cannot be misheard.
+
+## Repairing itself
+- **Picture it:** a car with a spare wheel. A flat tyre costs a minute, not the whole trip.
+- **Retry only what is safe.** A question to Claude is asked again after a crash. A click is **not**, **because** the first click may already have worked. **Example:** "send" twice = two mails.
+- **Every wait has an end** (a **timeout**). **Example:** a silent server cost 181 seconds before, and 25 seconds until the next model now.
+- **Break it on purpose** (**fault injection**): we stopped DeskDive in the middle of a task, cut answers in half and unplugged a pretend microphone. That is how the errors were found before you met them.
+- Acronym **RUST**: **R**etry the safe things, **U**se a backup, **S**ay what happened, **T**ime out.
 
 ## Your work
 

@@ -8,6 +8,8 @@ import re
 
 TYPE_MARK = "TYPE:"
 SENTENCE_END = re.compile(r"(?<=[.?!])\s+|\n+")
+COMMA = re.compile(r"(?<=[,;:])\s+")
+SHORTEST_START = 20  # letters
 
 
 class LiveReply:
@@ -15,6 +17,7 @@ class LiveReply:
         self.parts = queue.Queue()
         self.rest = ""            # the sentence that is not finished yet
         self.got_pieces = False
+        self.said_something = False
 
     def add(self, piece):
         """The AI wrote some more letters."""
@@ -32,11 +35,17 @@ class LiveReply:
         start = self.rest.lstrip().upper()
         if start.startswith(TYPE_MARK) or (start and TYPE_MARK.startswith(start)):
             return re.search(r"\n+", self.rest)
-        return SENTENCE_END.search(self.rest)
+        end = SENTENCE_END.search(self.rest)
+        if self.said_something:
+            return end
+        # The voice may begin with the first half of a long sentence, so you wait less.
+        comma = COMMA.search(self.rest, SHORTEST_START)
+        return comma if comma and (not end or comma.start() < end.start()) else end
 
     def _put(self, part):
         if part.strip():
             self.parts.put(part.strip())
+            self.said_something = True
 
     def finish(self, whole_text=""):
         """The answer is complete. A brain that cannot send pieces gives the whole text here."""

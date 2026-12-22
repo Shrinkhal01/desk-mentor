@@ -46,7 +46,7 @@ The app opens in the background, and you can close the Terminal window. You see 
 
 **To stop it completely**, do one of these. Nothing stays on your screen or in the background:
 
-- Say **"stop"**, **"goodbye"** or **"you can close now"**.
+- Say **"please stop now"**, **"goodbye"** or **"you can close now"**. A single short word such as "stop" also works, but it is misheard more often.
 - Rest the mouse on the eye and click **Stop**, or right click the eye.
 - In Terminal: `./start --stop`
 
@@ -113,7 +113,8 @@ Choose **Gemini** or **Claude**, then **Do the work for me on this Mac**. Say th
 
 | You want to | Do this |
 |---|---|
-| Pause it | Touch the mouse or keyboard. Your next request starts it again |
+| Pause it | Touch the mouse or keyboard while it works. Your next request starts it again |
+| Start a task | Ask, then let go of the mouse. If your hand still moves it, it waits up to 10 seconds |
 | Stop it | Press **Escape twice**. It stays stopped until you say **"continue"** |
 | Allow a risky action | A card opens at the top. Read it, then click **Confirm within 10 seconds**. Do not click or type anywhere else, because that cancels it. If it closes, say **"continue"**. The AI is not allowed to click it |
 
@@ -144,11 +145,27 @@ Choose **Gemini** or **Claude**, then **Do the work for me on this Mac**. Say th
 | Fast answers | `live_reply.py` | Cuts the answer into sentences while the AI still writes |
 | Window | `app.py`, `window.py`, `logo.py`, `mac.py` | The logo, the bar and the background work |
 | News | `status.py` | Tells the window what is happening |
+| Sound | `audio.py` | Finds microphones and speakers again after you unplug something |
 | Reading code | `speakable.py` | Turns `i <= n` into "i less than or equal to n" |
 | **H**ands | `hands.py`, `tools.py`, `gemini_worker.py` | Clicks and types through DeskDive |
 | Notes | `notes.py`, `notes_server.py` | Writes into the Notes app directly |
 
 The AI's instructions are in `teacher.md` (live teacher), `guide.md` (only guide) and `hands.md` (do the work). Models, voice and microphone are in `settings.toml`. You can edit both.
+
+## When something goes wrong
+
+It repairs these by itself, and the session goes on:
+
+| Problem | What happens |
+|---|---|
+| The internet is gone, or an answer is strange | It tells you, and your next question works again |
+| An AI model is silent | It tries another one after 25 seconds |
+| Headphones unplugged, or the Mac was asleep | It looks for the microphone every 2 seconds. You can type in the meantime |
+| DeskDive or Claude crashed | It starts again. Work on your Mac is never repeated without a new look |
+| It heard only one odd word, such as "k2" | It does nothing on your Mac and asks you |
+| A mistake in `settings.toml` | It names the line or the setting |
+
+The details of the last session are in `run/log.txt`.
 
 ## Privacy and cost
 
@@ -188,7 +205,8 @@ The tests use pretend services, so they need no keys and no microphone.
 - [x] Phase 3: hands for Gemini, and doing the work is the first choice
 - [x] Phase 4: live teacher, and four ways to talk
 - [x] Phase 5: own logo, works in the background, answers faster
-- [ ] Phase 6: interrupt it with your voice while it speaks
+- [x] Phase 6: 10 rounds of breaking it on purpose, and repairing itself
+- [ ] Phase 7: interrupt it with your voice while it speaks
 
 ## Change the logo
 

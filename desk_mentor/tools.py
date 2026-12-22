@@ -186,10 +186,10 @@ class DeskDiveTools:
         """
         if name == "look":
             return False
-        if name == "wait":
-            time.sleep(min(max(int(details["seconds"]), 1), LONGEST_WAIT_SECONDS))
-            return False
         try:
+            if name == "wait":
+                time.sleep(min(max(int(details["seconds"]), 1), LONGEST_WAIT_SECONDS))
+                return False
             request = to_deskdive(name, details)
         except (KeyError, TypeError, ValueError) as error:
             raise ToolError(f"Wrong tool or missing details: {error}")
