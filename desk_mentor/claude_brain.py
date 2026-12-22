@@ -22,6 +22,8 @@ MOST_PICTURES = 15  # then start a fresh Claude, because old pictures use up you
 HANDS_NOTES = """
 YOUR TOOLS
 - Call desktop_observe before you act, and again after each action. Use the newest picture for positions.
+- If a result says "reviewing", nothing has happened yet. Tell me to click Confirm or Cancel on DeskDive's card, and stop.
+- If an action fails, observe first. It may be half done, so never type the same text twice.
 - Open apps and websites with desktop_act and semantic_action: launch_app or open_url.
 """
 

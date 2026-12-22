@@ -28,7 +28,7 @@ elif arguments == ["mcp"]:
         state = file.read_text().split()[0]
         if request["method"] == "initialize":
             answer["result"] = {}
-        elif state != "ready":
+        elif state != "ready" and not (state == "reviewing" and name == "desktop_observe"):
             answer["error"] = {"code": 1, "message": f"session is currently {state}"}
         elif name == "desktop_observe":
             picture = {"type": "image", "mimeType": "image/jpeg", "data": "PICTURE"}
@@ -40,6 +40,8 @@ elif arguments == ["mcp"]:
             if "touch the mouse" in line:
                 file.write_text("paused standard")
                 failed = True
+            if "needs ok" in line:
+                file.write_text("reviewing standard")
             words = {"type": "text", "text": "no such app" if failed else "executed"}
             answer["result"] = {"isError": failed, "content": [words]}
         print(json.dumps(answer), flush=True)

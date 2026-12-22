@@ -1,7 +1,10 @@
 import json
+import time
+from types import SimpleNamespace
 
 import pytest
 
+from desk_mentor import hands as hands_file
 from desk_mentor import tools
 from desk_mentor.gemini_worker import MOST_ROUNDS, GeminiWorker, forget_old_pictures
 from desk_mentor.hands import Hands
@@ -110,3 +113,37 @@ def test_every_tool_can_be_translated():
         fields = item["parameters"]["properties"]
         assert to_deskdive(item["name"], {key: examples[value["type"]]
                                           for key, value in fields.items()})
+
+
+def results_of(gemini):
+    return [step["result"] for step in gemini.questions[-1]["steps"]
+            if step["type"] == "function_result"]
+
+
+def test_it_waits_for_your_ok_and_then_goes_on(work, desk, monkeypatch):
+    notes = []
+    monkeypatch.setattr(hands_file.news, "note", notes.append)
+    clock = SimpleNamespace(monotonic=time.monotonic,
+                            sleep=lambda _: desk.write_text("ready standard"))  # you click
+    monkeypatch.setattr(hands_file, "time", clock)
+    reply, done, _, _ = work([[call("type_text", text="needs ok")],
+                              [call("type_text", text="more")], spoken("Done.")])
+    assert reply == "Done." and len(done) == 2
+    assert any("Confirm" in note for note in notes)
+
+
+def test_it_stops_when_you_do_not_answer_the_card(work, monkeypatch):
+    monkeypatch.setattr(hands_file, "OK_SECONDS", 0.05)
+    monkeypatch.setattr(hands_file, "OK_CHECK_SECONDS", 0.01)
+    reply, done, gemini, worker = work([
+        [call("type_text", text="needs ok"), call("type_text", text="more")],
+        spoken("Please click the card.")])
+    assert reply == "Please click the card." and len(done) == 1
+    assert "did not answer" in results_of(gemini)[0][0]["text"]
+    assert "still waits" in worker.think("go on", None)  # the card is still open
+
+
+def test_after_a_failed_action_gemini_sees_the_screen(work):
+    _, _, gemini, _ = work([[call("open_app", app="Missing App")], spoken("No.")])
+    words, picture = results_of(gemini)[0]
+    assert "half done" in words["text"] and picture["type"] == "image"

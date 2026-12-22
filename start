@@ -28,6 +28,18 @@ if ! cmp -s requirements.txt .venv/ready; then
 fi
 
 RUN=".venv/bin/python -m desk_mentor"
+RUNNING="^[^ ]*[Pp]ython[^ ]* -m desk_mentor"
+
+# --restart closes the running desk-mentor first, for example after an update.
+if [ "$1" = "--restart" ]; then
+    shift
+    pkill -f "$RUNNING" && echo "Closing the old desk-mentor..."
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        pgrep -f "$RUNNING" > /dev/null || break
+        sleep 1
+    done
+    pkill -9 -f "$RUNNING"  # it did not close by itself
+fi
 
 # These options need this Terminal window.
 for option in "$@"; do
@@ -37,13 +49,21 @@ for option in "$@"; do
     esac
 done
 
+if pgrep -f "$RUNNING" > /dev/null; then
+    mkdir -p run
+    touch run/show  # the running app shows itself
+    echo "desk-mentor is already running. Look at the top of your screen."
+    echo "To load a new version, use: ./start --restart"
+    exit 0
+fi
+
 # Everything else opens the app in the background, so you can close Terminal's window.
 mkdir -p run
-nohup $RUN "$@" > run/log.txt 2>&1 < /dev/null &
+nohup $RUN --in-background "$@" >> run/log.txt 2>&1 < /dev/null &
 APP=$!
 sleep 3
 if ! kill -0 "$APP" 2>/dev/null; then
-    cat run/log.txt  # it stopped at once, so show why
+    tail -15 run/log.txt  # it stopped at once, so show why
     wait "$APP"
     exit $?
 fi

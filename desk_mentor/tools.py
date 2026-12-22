@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 
+from . import status
 from .errors import MentorError
 
 PICTURE_SIZE = [1600, 1600]
@@ -136,7 +137,11 @@ class DeskDiveTools:
         raise ToolError("There is no picture.")
 
     def do(self, name, details):
-        """Do one action. Raise ToolError if it did not work."""
+        """Do one action. Raise ToolError if it did not work.
+
+        DeskDive may answer "reviewing". Then nothing has happened yet, and it waits for you.
+        The worker asks hands.wait_for_your_ok() after each action.
+        """
         if name == "look":
             return
         if name == "wait":
@@ -195,5 +200,4 @@ class ToolError(Exception):
 
 
 def show_confirm_hint():
-    # \a makes a short sound
-    print("\a  >>> DeskDive may need your OK. Look for its card, then click Confirm or Cancel.")
+    status.note("DeskDive may need your OK. Look for its card, then click Confirm or Cancel.")

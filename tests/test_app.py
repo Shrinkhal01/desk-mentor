@@ -153,3 +153,26 @@ def test_every_option_fits_in_the_start_window(app):
         for button in group.buttons():
             assert button.sizeHint().width() <= app.start_window.width() - 48, button.text()
     app.start_window.hide()
+
+
+def test_the_logo_changes_with_the_state():
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage, QPainter
+
+    from desk_mentor.logo import draw_logo
+    QApplication.instance() or QApplication([])
+
+    def picture(state, moment):
+        image = QImage(80, 64, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        draw_logo(painter, QRectF(0, 0, 80, 64), state, moment)
+        painter.end()
+        return bytes(image.constBits())
+
+    awake = picture("watching", 1)
+    assert any(awake)
+    assert picture("watching", 2) == awake
+    assert picture("watching", 4.9) == picture("off", 0) != awake  # it blinks
+    assert picture("thinking", 1) != awake
+    assert picture("speaking", 0.3) != picture("speaking", 0.6)    # the waves move

@@ -8,14 +8,14 @@ from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QPu
                                QRadioButton, QTextBrowser, QVBoxLayout, QWidget)
 
 from .engine import BRAINS, JOBS, TALKS, Choices, privacy_text
-from .logo import draw_logo
+from .logo import WIDTH_FOR_HEIGHT, draw_logo
 
 STATE_WORDS = {
     "off": "Click to start", "preparing": "Getting ready", "listening": "Listening",
     "hearing": "I hear you", "watching": "Watching", "looking": "Checking your work",
     "thinking": "Thinking", "speaking": "Speaking", "working": "Working", "closed": "Eyes closed",
 }
-BAR_WIDTH = 220
+BAR_WIDTH = 232
 WIDE_BAR = 400
 OK_SECONDS = 6
 KEEP_TEXT_SECONDS = 14     # when it speaks
@@ -52,22 +52,23 @@ QRadioButton::indicator:checked { border: 4px solid #E95420; width: 7px; height:
 
 
 class Logo(QWidget):
-    """The living logo. The eye moves, and five small bars show how loud you are."""
+    """The living logo. The eye looks around, blinks and talks."""
 
-    def __init__(self, size=24):
+    def __init__(self, height):
         super().__init__()
-        self.size_now = size
         self.state = "off"
-        self.setFixedSize(size, size)
+        self.setFixedSize(round(height * WIDTH_FOR_HEIGHT), height)
 
     def paintEvent(self, _event):
         painter = QPainter(self)
-        box = QRectF(0, 0, self.size_now, self.size_now)
-        draw_logo(painter, box, self.state, time.monotonic())
+        draw_logo(painter, QRectF(self.rect()), self.state, time.monotonic(),
+                  self.devicePixelRatioF())
         painter.end()
 
 
 class SoundBars(QWidget):
+    """Five small bars that show how loud you are."""
+
     SHAPE = (0.5, 0.8, 1.0, 0.7, 0.45)
 
     def __init__(self):
@@ -81,7 +82,7 @@ class SoundBars(QWidget):
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor("#E95420" if self.level > 0.25 else "#888888"))
+        painter.setBrush(QColor("#72D3F8" if self.level > 0.25 else "#888888"))
         for number, part in enumerate(self.SHAPE):
             height = max(2, self.level * part * self.height())
             painter.drawRect(QRectF(number * 5, (self.height() - height) / 2, 3, height))
@@ -111,7 +112,7 @@ class Bar(QWidget):
         self.dragged = False
         self.center = None       # where the middle of the top edge is
 
-        self.logo = Logo(30)
+        self.logo = Logo(34)
         self.words = QLabel(STATE_WORDS["off"])
         self.sound = SoundBars()
         self.skip_button = QPushButton("Skip")
@@ -330,7 +331,7 @@ class StartWindow(QWidget):
         everything.setSpacing(4)
         head = QHBoxLayout()
         head.setSpacing(12)
-        self.logo = Logo(36)
+        self.logo = Logo(52)
         self.logo.state = "watching"
         title = QLabel("desk-mentor")
         title.setObjectName("title")

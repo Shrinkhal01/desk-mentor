@@ -9,7 +9,9 @@ DeskDive keeps you in control:
 import json
 import shutil
 import subprocess
+import time
 
+from . import status as news
 from .errors import MentorError
 from .settings import PROJECT_FOLDER
 
@@ -17,6 +19,9 @@ MODES = {"risky": "standard", "everything": "step_confirm"}
 
 # Claude gets these DeskDive tools and nothing else.
 TOOLS = ["desktop_observe", "desktop_act", "overlay_annotate", "session_status", "session_stop"]
+
+OK_SECONDS = 90         # how long it waits for your click on the Confirm card
+OK_CHECK_SECONDS = 0.5
 
 
 class Hands:
@@ -56,6 +61,24 @@ class Hands:
             # You touched the mouse earlier. Your new request means we may go on.
             self.resume()
         return True
+
+    def is_asking(self):
+        """True while DeskDive shows its Confirm card."""
+        status = self._status()
+        return status is not None and status["session"]["state"] == "reviewing"
+
+    def wait_for_your_ok(self):
+        """Wait until you click Confirm or Cancel. Return False if you did not."""
+        if not self.is_asking():
+            return True
+        news.note("DeskDive needs your OK. Find its card on the screen, "
+                  "then click Confirm or Cancel.")
+        end = time.monotonic() + OK_SECONDS
+        while time.monotonic() < end:
+            time.sleep(OK_CHECK_SECONDS)
+            if not self.is_asking():
+                return True
+        return False
 
     def is_stopped(self):
         """True if you touched the mouse or made an emergency stop."""

@@ -13,6 +13,11 @@ TURNS_TO_REMEMBER = 10
 PICTURES_TO_KEEP = 2
 STOPPED = "The user paused or stopped you. Do nothing more. Say what you finished, and wait."
 
+NO_ANSWER = ("This action needs the user's OK on DeskDive's card, and the user did not answer. "
+             "It was not done. Ask the user to click Confirm or Cancel on the card.")
+FAILED = ("It failed: {}. It may be half done. Look at this new picture first. For example, "
+          "some letters may already be typed, so do not type them twice.")
+
 
 class GeminiWorker:
     name = "Gemini"
@@ -37,6 +42,8 @@ class GeminiWorker:
         if self.tools is None:
             self.tools = DeskDiveTools(self.hands.program)
 
+        if not self.hands.wait_for_your_ok():
+            return "DeskDive still waits for your OK. Click Confirm or Cancel on its card first."
         try:
             picture = self.tools.look()
         except ToolError as error:
@@ -80,14 +87,23 @@ class GeminiWorker:
         status.note(f"... {describe(name, details)}")
         try:
             self.tools.do(name, details)
+            if not self.hands.wait_for_your_ok():
+                return result_step(call, NO_ANSWER), True
             picture = self.tools.look()
         except ToolError as error:
             if self.hands.is_stopped():
                 return result_step(call, STOPPED), True
             print(f"      that did not work: {error}")
-            return result_step(call, f"It failed: {error}"), False
+            return result_step(call, FAILED.format(error), self._look_again()), False
         self.actions_done += 1
         return result_step(call, "Done. This is the screen now.", picture), False
+
+    def _look_again(self):
+        """A failed action may be half done, so Gemini must see the screen before it tries again."""
+        try:
+            return self.tools.look()
+        except ToolError:
+            return None
 
     def _finish(self, words, reply):
         # Remember what was said, but not every click and picture.

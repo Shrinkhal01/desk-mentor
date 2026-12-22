@@ -29,6 +29,8 @@ def read_options():
                         help="voice = both speak, text = both type, speak = only you speak, "
                              "listen = only it speaks")
     parser.add_argument("--do", choices=list(JOBS.values()), help="what it does for you")
+    parser.add_argument("--restart", action="store_true",
+                        help="close the running desk-mentor and start again")
     parser.add_argument("--terminal", action="store_true",
                         help="stay in this Terminal window, without the app")
     parser.add_argument("--make-app", action="store_true",

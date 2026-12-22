@@ -98,3 +98,17 @@ The voice was tested in the cloud by letting Whisper write down what Kokoro said
 | The README said that no conversation is saved, but the background log has it | Say it in the README | When the code changes, read the promises again |
 
 **Not tested yet, because it needs the real Mac:** the bar over full screen apps, the hidden Dock icon, desk-mentor.app with its permissions, and the real speed of Claude with low effort.
+
+## Phase 5b: new logo, and the first real work with hands
+
+Shrinkhal used the app on the real Mac with Gemini. It opened Notes and typed the list. `run/log.txt` also showed three problems. 116 tests pass after the fixes.
+
+| Found in the log | Fixed by | New rule |
+|---|---|---|
+| DeskDive waited for an OK, but we read "reviewing" as "done". Every next action was refused | Wait for the click, and say so in the bar | Read what an answer means, not only that it came |
+| The message about the OK went to the hidden log | All messages for the user go through `status.note` | After moving to the background, check every `print` |
+| "milk" was typed twice as "mimilk" after a half failed action | Send a new picture after each failure | A failed action may be half done |
+| A second start erased the log of the first one | Only the running app empties the log | One file has one owner |
+| `./start` during an old session printed old log lines, which looked like an error | A clear message, and `./start --restart` | Test an update while the old version runs |
+
+**Not tested yet:** these fixes with the real DeskDive on the real Mac.

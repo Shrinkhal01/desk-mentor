@@ -1,4 +1,4 @@
-<img src="assets/logo.png" width="96" alt="desk-mentor logo: an orange mouse pointer with one eye">
+<img src="assets/logo.png" width="96" alt="desk-mentor logo: an eye with a sound wave in it">
 
 # desk-mentor
 
@@ -31,12 +31,13 @@ macOS will ask to let your terminal use the **Microphone** and **Screen Recordin
 ./start
 ```
 
-The app opens in the background, and you can close the Terminal window. Look for the **orange pointer with one eye** at the top of your screen.
+The app opens in the background, and you can close the Terminal window. Look for the **eye** at the top of your screen.
 
 | The eye | It means |
 |---|---|
 | open, blinks sometimes | it listens or watches |
-| moves from side to side | it reads your screen or thinks |
+| looks from side to side | it reads your screen or thinks |
+| sound waves light up | it speaks |
 | closed | it is off, or you said "close your eyes" |
 
 - **Click the bar** to type, read the conversation or end the session. **Drag it** to move it.
@@ -47,6 +48,8 @@ The app opens in the background, and you can close the Terminal window. Look for
 - Say **"goodbye"** to finish. The icon in the menu bar has **Quit**.
 
 To skip the start window: `./start --brain claude --talk voice --do teach`
+
+After an update, load the new version: `./start --restart`
 
 To stay in Terminal, as before: `./start --terminal`
 
@@ -91,7 +94,7 @@ Choose **Gemini** or **Claude**, then **Do the work for me on this Mac**. Say th
 |---|---|
 | Pause it | Touch the mouse or keyboard. Your next request starts it again |
 | Stop it | Press **Escape twice**. It stays stopped until you say **"continue"** |
-| Allow a risky action | Read DeskDive's Confirm card, then click it. The AI is not allowed to |
+| Allow a risky action | The bar says "DeskDive needs your OK". Read its card, then click Confirm or Cancel within 90 seconds. The AI is not allowed to |
 
 - The AI gets only screen tools. It has no direct access to files or commands, but it can reach anything it can click, so **watch it while it works**.
 - It is told to ask before it sends, buys, deletes or changes settings, and never to type passwords. These are instructions, and an AI can make mistakes. DeskDive's Confirm card is a second check, but it cannot recognise every risky click.
@@ -161,6 +164,10 @@ The tests use pretend services, so they need no keys and no microphone.
 - [x] Phase 4: live teacher, and four ways to talk
 - [x] Phase 5: own logo, works in the background, answers faster
 - [ ] Phase 6: interrupt it with your voice while it speaks
+
+## Change the logo
+
+Replace `assets/logo-source.png`, then run `.venv/bin/python tools/make_logo.py`. It makes the app icon, the menu bar icon and the moving parts.
 
 ## License
 

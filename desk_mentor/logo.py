@@ -1,106 +1,84 @@
-"""LOGO: a mouse pointer with one eye. The eye shows what the mentor is doing."""
+"""LOGO: an eye that talks. It is put together from the pictures in assets/logo-parts.
+
+The parts are drawn on top of each other, so the eye can look around, blink and speak.
+tools/make_logo.py cuts the parts out of assets/logo-source.png.
+"""
 
 import math
+from functools import lru_cache
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QIcon, QImage, QPainter, QPixmap
 
-AUBERGINE = "#300A24"
-ORANGE = "#E95420"
-WHITE = "#F2F2F2"
+from .settings import PROJECT_FOLDER
 
-# The pointer, drawn on a square of 100 x 100.
-CORNERS = [(14, 10), (86, 47), (56, 58), (43, 90)]
-EYE = QPointF(44, 44)
-EYE_SIZE = 17
-
+ASSETS = PROJECT_FOLDER / "assets"
+WIDTH_FOR_HEIGHT = 782 / 628   # the shape of the parts
+LOOK_SIDEWAYS = 0.07           # how far the pupil moves, as a part of the width
+LOOK_UP = 0.03
 CLOSED = ("off", "closed")
 
 
-def pointer_shape():
-    path = QPainterPath(QPointF(*CORNERS[0]))
-    for corner in CORNERS[1:]:
-        path.lineTo(QPointF(*corner))
-    path.closeSubpath()
-    return path
+@lru_cache(maxsize=64)
+def part(name, width, height):
+    """One part, already small. Making a picture small only once keeps it sharp and quick."""
+    picture = QImage(str(ASSETS / "logo-parts" / f"{name}.png"))
+    return QPixmap.fromImage(picture.scaled(width, height, Qt.IgnoreAspectRatio,
+                                            Qt.SmoothTransformation))
 
 
-def draw_logo(painter, box, state="watching", moment=0.0, color=ORANGE, eye_color=WHITE,
-              pupil_color=AUBERGINE):
-    """Draw it inside box. moment is the time in seconds, and it moves the eye."""
+def draw_logo(painter, box, state="watching", moment=0.0, sharpness=1.0):
+    """Draw it inside box. moment is the time in seconds. sharpness is 2 on a Retina screen."""
+    size = round(box.width() * sharpness), round(box.height() * sharpness)
+
+    def draw(name, x=0.0, y=0.0, strength=1.0):
+        picture = part(name, *size)
+        place = box.translated(x * box.width(), y * box.height())
+        painter.setOpacity(strength)
+        painter.drawPixmap(place, picture, QRectF(picture.rect()))
+
     painter.save()
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.translate(box.topLeft())
-    painter.scale(box.width() / 100, box.height() / 100)
-
-    round_pen = QPen(QColor(color), 12, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
-    painter.setPen(round_pen)
-    painter.setBrush(QColor(color))
-    painter.drawPath(pointer_shape())
-
-    openness, look_x, look_y = eye_position(state, moment)
-    painter.setPen(Qt.NoPen)
-    if openness < 0.15:
-        painter.setPen(QPen(QColor(eye_color), 6, Qt.SolidLine, Qt.RoundCap))
-        painter.drawLine(QPointF(EYE.x() - 13, EYE.y()), QPointF(EYE.x() + 13, EYE.y()))
+    painter.setRenderHint(QPainter.SmoothPixmapTransform)
+    if state in CLOSED or is_blinking(state, moment):
+        draw("closed")
     else:
-        painter.setBrush(QColor(eye_color))
-        painter.drawEllipse(EYE, EYE_SIZE, EYE_SIZE * openness)
-        painter.setBrush(QColor(pupil_color))
-        pupil = QPointF(EYE.x() + look_x * 6, EYE.y() + look_y * 6)
-        painter.drawEllipse(pupil, 7, 7 * min(1, openness * 1.2))
+        x, y = where_it_looks(state, moment)
+        draw("eye")
+        draw("pupil", x * LOOK_SIDEWAYS, y * LOOK_UP)
+        draw("rays", strength=1.0 if state != "hearing" else 0.55 + 0.45 * math.sin(moment * 9))
+        for number in (1, 2, 3):
+            draw(f"wave{number}", strength=wave_strength(state, moment, number))
     painter.restore()
 
 
-def eye_position(state, moment):
-    """Return how open the eye is (0 to 1), and where it looks (-1 to 1)."""
-    if state in CLOSED:
-        return 0, 0, 0
+def is_blinking(state, moment):
+    return state in ("listening", "watching") and moment % 5 > 4.85
+
+
+def where_it_looks(state, moment):
+    """Left or right, and up or down. Each is from -1 to 1."""
     if state in ("thinking", "preparing"):  # looks up, from side to side
-        return 1, math.sin(moment * 3), -0.7
+        return math.sin(moment * 2.5), -1
     if state in ("looking", "working"):     # reads your screen, line by line
-        return 1, (moment * 1.6 % 1) * 2 - 1, 0.4
-    blinking = moment % 4 > 3.85
-    return (0 if blinking else 1), 0.25, 0.15
+        return (moment * 1.4 % 1) * 2 - 1, 0
+    return 0, 0
 
 
-def logo_image(size, background=None, **options):
-    """The logo as a picture. With a background it has a square tile behind it."""
-    image = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
-    image.fill(Qt.transparent)
-    painter = QPainter(image)
-    painter.setRenderHint(QPainter.Antialiasing)
-    box = QRectF(0, 0, size, size)
-    if background:
-        edge = size * 0.08  # Mac icons leave some free space around the tile
-        tile = box.adjusted(edge, edge, -edge, -edge)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(background))
-        painter.drawRoundedRect(tile, size * 0.18, size * 0.18)
-        space = tile.width() * 0.17
-        box = tile.adjusted(space, space, -space, -space)
-    draw_logo(painter, box, **options)
-    painter.end()
-    return image
+def wave_strength(state, moment, number):
+    """The waves run outwards while it speaks. Otherwise they are quiet."""
+    if state != "speaking":
+        return 0.35
+    return 0.3 + 0.7 * max(0.0, math.sin(moment * 7 - number * 1.1))
 
 
 def app_icon():
-    return QIcon(QPixmap.fromImage(logo_image(512, background=AUBERGINE)))
+    return QIcon(str(ASSETS / "app-icon.png"))
 
 
 def menu_bar_icon():
     """One colour, so the Mac can make it black or white to match the menu bar."""
-    image = logo_image(44, color="#000000", eye_color="#000000", pupil_color="#000000")
-    painter = QPainter(image)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.setCompositionMode(QPainter.CompositionMode_Clear)  # cut the eye out
-    painter.setBrush(Qt.black)
-    painter.setPen(Qt.NoPen)
-    center = QPointF(EYE.x() * 0.44, EYE.y() * 0.44)
-    painter.drawEllipse(center, 6.4, 6.4)
-    painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
-    painter.drawEllipse(center, 2.8, 2.8)
-    painter.end()
-    icon = QIcon(QPixmap.fromImage(image))
+    picture = QPixmap(str(ASSETS / "menu-bar.png"))
+    picture.setDevicePixelRatio(2)
+    icon = QIcon(picture)
     icon.setIsMask(True)
     return icon

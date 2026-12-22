@@ -46,6 +46,8 @@ Remember the parts: **EEBVH** = "**E**very **E**lephant **B**rings **V**egetable
 - Gemini cannot click by itself. It answers with a **function call** like `click(x=250, y=500)`, and our code does it.
 - Gemini counts from 0 to 1000 and DeskDive from 0 to 1, so 250 becomes 0.25.
 - Only the **2 newest pictures** are sent, **because** every picture is paid for again in each round.
+- DeskDive can answer **"reviewing"**. This means "I wait for the user", **not** "done". We wait up to 90 seconds for your click.
+- After a failed action, Gemini gets a **new picture**, **because** half of the letters may already be typed. **Example:** "mi" + "milk" became "mimilk".
 - It stops after **40 rounds**, **because** a confused AI must not click for ever.
 
 ## Live teacher (`watcher.py`)
@@ -74,6 +76,12 @@ Remember the parts: **EEBVH** = "**E**very **E**lephant **B**rings **V**egetable
 - The bar **never takes the keyboard**, **because** you are typing code in another app.
 - Our own windows are painted grey in the photo, **because** the AI must judge your code and not its own hints.
 - A **lock file** lets only one desk-mentor run, **because** two of them would talk at the same time.
+
+## The logo (`logo.py`, `tools/make_logo.py`)
+- **Picture it:** a paper puppet. The eye, the pupil, the rays and the three waves are separate pieces of paper on top of each other. Moving one piece makes it look alive.
+- `make_logo.py` cuts the pieces out of one picture. Behind the pupil it paints new white, **because** the pupil can move and must not leave a hole.
+- The rays and waves are **lighter** in the bar, **because** dark violet is hard to see on dark aubergine.
+- The menu bar icon has **one colour**, **because** the Mac turns it black or white by itself.
 
 ## Session (`session.py`)
 - One loop: hear -> look -> think -> speak.

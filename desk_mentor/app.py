@@ -7,6 +7,7 @@ what happens through status.py, and the window sends your typed words back throu
 import fcntl
 import json
 import os
+import signal
 import sys
 import threading
 import traceback
@@ -303,6 +304,9 @@ def run_app(options):
         print("desk-mentor is already running. Look at the top of your screen.")
         return 0
 
+    if options.in_background and (RUN_FOLDER / "log.txt").exists():
+        os.truncate(RUN_FOLDER / "log.txt", 0)  # keep only the last start
+
     program = QApplication(sys.argv[:1])
     program.setApplicationName("desk-mentor")
     program.setWindowIcon(app_icon())
@@ -310,6 +314,7 @@ def run_app(options):
     mac.hide_dock_icon()
 
     app = App()
+    signal.signal(signal.SIGTERM, lambda *_: app.quit())  # ./start --restart asks us to close
     app.show_bar()
     if options.brain and options.talk and options.do:
         app.start(Choices(options.brain, options.talk, options.do))
