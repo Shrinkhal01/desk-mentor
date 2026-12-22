@@ -1,0 +1,23 @@
+# Change anything here, save, and start desk-mentor again.
+# Never put API keys in this file. It goes to GitHub.
+
+[gemini]
+backup_model = "gemini-3.1-flash-lite"   # used when the main model is busy. Empty = no backup
+
+[ears]
+microphone = ""              # empty = the Mac's default mic. Or part of a name, like "MacBook Air"
+silence_seconds = 1.2        # how long you must be quiet before it answers
+gemini_model = "gemini-3.8-flash"
+
+[eyes]
+max_side = 1600              # screenshot size in pixels. Bigger = clearer text, but slower
+
+[brain]
+gemini_model = "gemini-3.8-flash"
+claude_model = "sonnet"
+claude_billing = "plan"      # "plan" = your Claude Code login. "api" = your ANTHROPIC_API_KEY
+
+[voice]
+engine = "gemini"            # "gemini" = natural voice. "mac" = built-in voice, free and faster
+gemini_model = "gemini-3.8-flash-lite-tts"
+gemini_voice = "Kore"
