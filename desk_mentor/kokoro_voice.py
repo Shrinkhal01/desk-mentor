@@ -3,23 +3,19 @@
 Model: Kokoro-82M (Apache 2.0). It runs with the sherpa-onnx package.
 """
 
-import hashlib
 import re
 import sqlite3
-import tarfile
 
 import numpy as np
-import requests
 
+from . import download
 from .errors import MentorError
-from .settings import PROJECT_FOLDER
 from .speakable import make_speakable
 
 NAME = "kokoro-multi-lang-v1_0"
 URL = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/{NAME}.tar.bz2"
 CHECKSUM = "60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4"
-MODELS = PROJECT_FOLDER / "models"
-FOLDER = MODELS / NAME
+FOLDER = download.MODELS / NAME
 NEEDED_FILES = ["model.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "LICENSE"]
 WORDS_FILE = "words.db"   # it is made last, so when it is there, everything is there
 OLD_WORDS_FILE = "words.txt"
@@ -111,51 +107,14 @@ def is_downloaded():
     return False
 
 
-def download():
-    """Get the voice from the sherpa-onnx page on GitHub, and check that the file is right."""
+def get():
+    """Get the voice from the sherpa-onnx page on GitHub."""
     if is_downloaded():
         print("The Kokoro voice is already here.")
         return
-    MODELS.mkdir(exist_ok=True)
-    package = MODELS / "download.part"
-    print("Getting the Kokoro voice (350 MB). This happens only once.")
-    checksum = hashlib.sha256()
-    try:
-        with requests.get(URL, stream=True, timeout=60) as reply:
-            reply.raise_for_status()
-            total = int(reply.headers.get("Content-Length", 0))
-            done = 0
-            with open(package, "wb") as file:
-                for piece in reply.iter_content(1024 * 1024):
-                    file.write(piece)
-                    checksum.update(piece)
-                    done += len(piece)
-                    if total:
-                        print(f"\r  {done * 100 // total}%", end="", flush=True)
-        print()
-        if checksum.hexdigest() != CHECKSUM:
-            raise MentorError("The downloaded file is broken. Please try again.")
-        print("Unpacking...")
-        unpack(package)
-    except (requests.RequestException, OSError, tarfile.TarError) as error:
-        raise MentorError(f"I could not get the voice. ({error})")
-    finally:
-        package.unlink(missing_ok=True)
+    download.get_package(URL, CHECKSUM, NAME, NEEDED_FILES, "350 MB")
     make_words_file()
     print("Done. The Kokoro voice is ready.")
-
-
-def unpack(package):
-    """Take out only the files we need."""
-    FOLDER.mkdir(exist_ok=True)
-    missing = {f"{NAME}/{name}": name for name in NEEDED_FILES}
-    with tarfile.open(package) as archive:
-        for item in archive:
-            name = missing.pop(item.name.removeprefix("./"), None)
-            if name:
-                (FOLDER / name).write_bytes(archive.extractfile(item).read())
-    if missing:
-        raise MentorError("The voice package does not have all its files.")
 
 
 class KokoroVoice:

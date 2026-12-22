@@ -8,7 +8,7 @@ import math
 from functools import lru_cache
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QIcon, QImage, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 
 from .settings import PROJECT_FOLDER
 
@@ -19,20 +19,26 @@ LOOK_UP = 0.03
 CLOSED = ("off", "closed")
 
 
-@lru_cache(maxsize=64)
-def part(name, width, height):
+@lru_cache(maxsize=256)  # the eye grows a little when it hears you, so there are many sizes
+def part(name, width, height, colour=None):
     """One part, already small. Making a picture small only once keeps it sharp and quick."""
     picture = QImage(str(ASSETS / "logo-parts" / f"{name}.png"))
-    return QPixmap.fromImage(picture.scaled(width, height, Qt.IgnoreAspectRatio,
-                                            Qt.SmoothTransformation))
+    small = QPixmap.fromImage(picture.scaled(width, height, Qt.IgnoreAspectRatio,
+                                             Qt.SmoothTransformation))
+    if colour:  # the same shape in another colour
+        painter = QPainter(small)
+        painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        painter.fillRect(small.rect(), QColor(colour))
+        painter.end()
+    return small
 
 
-def draw_logo(painter, box, state="watching", moment=0.0, sharpness=1.0):
+def draw_logo(painter, box, state="watching", moment=0.0, sharpness=1.0, ray_colour=None):
     """Draw it inside box. moment is the time in seconds. sharpness is 2 on a Retina screen."""
     size = round(box.width() * sharpness), round(box.height() * sharpness)
 
-    def draw(name, x=0.0, y=0.0, strength=1.0):
-        picture = part(name, *size)
+    def draw(name, x=0.0, y=0.0, strength=1.0, colour=None):
+        picture = part(name, *size, colour)
         place = box.translated(x * box.width(), y * box.height())
         painter.setOpacity(strength)
         painter.drawPixmap(place, picture, QRectF(picture.rect()))
@@ -45,7 +51,8 @@ def draw_logo(painter, box, state="watching", moment=0.0, sharpness=1.0):
         x, y = where_it_looks(state, moment)
         draw("eye")
         draw("pupil", x * LOOK_SIDEWAYS, y * LOOK_UP)
-        draw("rays", strength=1.0 if state != "hearing" else 0.55 + 0.45 * math.sin(moment * 9))
+        pulse = 0.55 + 0.45 * math.sin(moment * 9) if state == "hearing" else 1.0
+        draw("rays", strength=pulse, colour=ray_colour)
         for number in (1, 2, 3):
             draw(f"wave{number}", strength=wave_strength(state, moment, number))
     painter.restore()

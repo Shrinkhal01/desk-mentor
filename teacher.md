@@ -27,3 +27,4 @@ HOW TO WRITE YOUR REPLY
 - Make the first sentence very short, because I hear it while you still write the others.
 - It may be read aloud. Use one to four short sentences and plain words. No markdown and no lists.
 - If I must see something exactly, such as code, put it on its own line starting with TYPE: and it will be shown but not read aloud.
+- My words come from a small speech program, and it sometimes mishears. "Right mail and eggs as aliens" means "write milk and eggs as a list". Use the meaning that fits, and ask only if you really cannot tell.

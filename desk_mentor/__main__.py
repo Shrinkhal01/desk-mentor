@@ -3,10 +3,10 @@
 import argparse
 import sys
 
+from . import hearing, kokoro_voice
 from .check import run_check
 from .engine import BRAINS, JOBS, TALKS, Choices, privacy_text, run_session
 from .errors import MentorError
-from .kokoro_voice import download as download_voice
 from .settings import load_settings, save_gemini_key
 
 
@@ -39,6 +39,9 @@ def read_options():
     parser.add_argument("--check", action="store_true", help="test every part")
     parser.add_argument("--get-voice", action="store_true",
                         help="download the natural Kokoro voice (350 MB, only once)")
+    parser.add_argument("--get-ears", action="store_true",
+                        help="write down your speech on this Mac, not in the cloud (210 MB, once)")
+    parser.add_argument("--stop", action="store_true", help="close desk-mentor completely")
     parser.add_argument("--in-background", action="store_true", help=argparse.SUPPRESS)
     return parser.parse_args()
 
@@ -59,7 +62,9 @@ def main():
         if options.save_key:
             save_gemini_key()
         elif options.get_voice:
-            download_voice()
+            kokoro_voice.get()
+        elif options.get_ears:
+            hearing.get()
         elif options.check:
             return run_check(load_settings())
         elif options.terminal:

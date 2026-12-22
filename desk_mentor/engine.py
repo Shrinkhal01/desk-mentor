@@ -3,7 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from . import status
+from . import hearing, status
 from .claude_brain import ClaudeBrain
 from .ears import Ears
 from .eyes import Eyes
@@ -59,8 +59,7 @@ def make_brain(name, gemini, settings, job, hands):
 
 def make_ears(gemini, settings):
     ears = Ears(gemini, settings)
-    status.note(f"Microphone: {ears.microphone_name()}. "
-                "Stay quiet for one second. I am measuring the room noise...")
+    print(f"Microphone: {ears.microphone_name()}. Measuring the room noise for one second.")
     ears.learn_the_room()
     return ears
 
@@ -75,7 +74,7 @@ def privacy_text(choices):
                 "Close bank pages, passwords and private chats now.")
     else:
         text = f"Each time you ask, a picture of your main screen goes to {brain}."
-    if choices.you_speak:
+    if choices.you_speak and not hearing.is_downloaded():
         text += " Your voice goes to Gemini."
     return text
 
@@ -87,7 +86,9 @@ def run_session(choices, settings, on_start=None):
     # Only some choices need a Gemini key.
     gemini = None
     gemini_voice = choices.it_speaks and settings["voice"]["engine"] == "gemini"
-    if choices.brain == "gemini" or choices.you_speak or gemini_voice:
+    gemini_ears = choices.you_speak and not (
+        settings["ears"]["engine"] == "mac" and hearing.is_downloaded())
+    if choices.brain == "gemini" or gemini_ears or gemini_voice:
         gemini = Gemini(find_gemini_key(), settings["gemini"]["backup_models"])
 
     hands = Hands(settings["hands"]) if choices.job == "work" else None

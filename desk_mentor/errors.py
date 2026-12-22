@@ -8,9 +8,13 @@ class MentorError(Exception):
 class BusyError(MentorError):
     """The service is too busy. Another model may still work."""
 
-    def __init__(self, message, limit_reached=False):
+    def __init__(self, message, limit_seconds=0):
         super().__init__(message)
-        self.limit_reached = limit_reached
+        self.limit_seconds = limit_seconds  # how long its limit lasts, or 0 if it is only busy
+
+
+class LimitError(MentorError):
+    """The free Gemini limit is used up for every model, so asking again does not help."""
 
 
 class ToolError(Exception):

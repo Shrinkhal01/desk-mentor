@@ -4,12 +4,22 @@ import re
 import threading
 
 from . import status
-from .errors import MentorError
+from .errors import LimitError, MentorError
 from .live_reply import TYPE_MARK, LiveReply
 from .voice import clean_speech, show_notification
 from .watcher import Hint
 
-GOODBYE = {"q", "quit", "exit", "goodbye", "good bye", "bye", "bye bye", "stop session", "end session"}
+# Any of these closes desk-mentor, when it is a whole sentence.
+GOODBYE = {
+    "q", "quit", "exit", "goodbye", "good bye", "bye", "bye bye", "stop", "stop it", "close",
+    "stop session", "end session", "stop listening", "stop watching", "stop using mac",
+    "stop using my mac", "close app", "close yourself", "turn off", "turn yourself off",
+    "shut down", "go away", "thats all", "thats it", "that is all", "you can go", "you can stop",
+    "you can close", "you can close app", "leave me alone", "stop desk mentor", "close desk mentor",
+}
+# Words that change nothing: "um, okay, you can close now please" is "you can close".
+SMALL_WORDS = {"um", "uh", "okay", "ok", "so", "please", "now", "for", "the", "hey", "well", "just",
+               "today", "thanks", "thank", "yeah"}
 CLOSE_EYES = {"close your eyes"}
 OPEN_EYES = {"open your eyes"}
 CONTINUE = {"continue", "you can continue", "please continue"}
@@ -20,6 +30,16 @@ PROBLEMS_BEFORE_STOPPING = 3
 def simplify(words):
     """'Goodbye!' becomes 'goodbye', so commands are easy to compare."""
     return re.sub(r"[^a-z ]", "", words.lower()).strip()
+
+
+def is_goodbye(words):
+    """True if one whole sentence says that you want to stop."""
+    sentences = re.split(r"[.!?]+", words)
+    for sentence in sentences:
+        short = [word for word in simplify(sentence).split() if word not in SMALL_WORDS]
+        if " ".join(short) in GOODBYE or short[:2] == ["stop", "using"]:
+            return True
+    return False
 
 
 class Session:
@@ -52,6 +72,8 @@ class Session:
                     continue
                 keep_going = self.one_turn(words)
                 problems = 0
+            except LimitError:
+                raise  # asking again does not help today
             except MentorError as error:
                 problems += 1
                 status.note(f"PROBLEM: {error}")
@@ -68,7 +90,7 @@ class Session:
         status.tell("you", words)
         command = simplify(words)
 
-        if command in GOODBYE:
+        if is_goodbye(words):
             self.reply("Goodbye! Well done today.")
             return False
         if command in CLOSE_EYES:

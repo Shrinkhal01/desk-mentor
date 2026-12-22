@@ -138,3 +138,16 @@ Task: "write milk, eggs, rice as a list". It failed on the real Mac. Each loop r
 **New rules:** Run the user's exact words before saying it works. Put two programs on the same screen before you ship them together. Try a setting in the real program, not only in the manual. Never report success without proof.
 
 **Not tested yet:** the real Notes app and its permission question, and the speed on the real Mac.
+
+## Phase 7: only an eye, and a real stop
+
+Shrinkhal's feedback: "one ugly box", and no way to stop it. The log showed two more problems. 151 tests pass. The app ran on a light and a dark screen, with a spoken sentence in the pretend microphone.
+
+| Found | Fixed by | New rule |
+|---|---|---|
+| A box stayed on the screen all the time, even when it was off | Only the eye. Words come and go. Off means that nothing is there | Show nothing when there is nothing to say |
+| "Stop using the Mac. You can close for now" was answered with "say continue" | Many ways to say stop, and Stop closes everything | Test with the user's own words from the log |
+| Every noise in the room was sent to Gemini, and this used up the daily limit | A voice detector, and Whisper on the Mac | Count the requests of an idle program |
+| A long technical limit message, again and again | "Used up until 1:30 PM", once, with the button "Use Claude" | An error must say what you can do now |
+
+**Not tested yet:** Whisper with Shrinkhal's real voice, and the transparent windows on the real Mac.

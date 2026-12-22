@@ -7,11 +7,12 @@ import base64
 import io
 import queue
 import sys
+import time
 import wave
 
 import numpy as np
 
-from . import status
+from . import hearing, status
 from .errors import MentorError
 from .gemini import data_part, read_text, text_part, user_step
 from .keyboard import read_typed_line
@@ -31,6 +32,7 @@ DEAD_MIC_SECONDS = 8          # a working mic is never at exactly zero for this 
 HINT_SECONDS = 10             # if it hears nothing for this long, it shows some help
 BAR_LENGTH = 20
 
+PAUSED = object()
 NOTHING = "[nothing]"
 WRITE_WORDS = (
     "You only write down speech. Write exactly the words the person says, in the language "
@@ -168,6 +170,16 @@ def show_bar(level, limit):
         print(f"\r{draw_bar(level, limit)}", end="", flush=True)
 
 
+def wait_while_paused():
+    """The microphone is off now. Only typed words get through."""
+    while status.paused.is_set():
+        typed = read_typed_line()
+        if typed:
+            return typed
+        time.sleep(0.1)
+    return ""
+
+
 class Ears:
     def __init__(self, gemini, settings):
         self.gemini = gemini
@@ -175,6 +187,14 @@ class Ears:
         self.catcher = SpeechCatcher(settings["silence_seconds"])
         self.microphone = find_microphone(settings["microphone"])
 
+        self.detector = hearing.VoiceDetector()
+        self.writer = None  # None means that Gemini writes down your words
+        if settings["engine"] == "mac":
+            if hearing.is_downloaded():
+                self.writer = hearing.Writer()
+            else:
+                status.note("Your speech goes to Gemini, and its free limit is small. "
+                            "To do it on this Mac, run once: ./start --get-ears")
         self.rest_state = "listening"
         self.watcher = None  # the live teacher, if you want one
 
@@ -192,13 +212,20 @@ class Ears:
     def listen(self):
         """Wait until you speak or type, and return your words, or a hint from the teacher."""
         while True:
+            typed = wait_while_paused()
+            if typed:
+                return typed
             self.catcher.forget_sound()
             self.catcher.ignore_typing = self.teacher_is_watching()
             self.rest_state = "watching" if self.teacher_is_watching() else "listening"
             status.set_state(self.rest_state)
             result = self._run_microphone(self._hear_or_read)
+            if result is PAUSED:
+                continue
             if isinstance(result, str):
                 return result
+            if not self.detector.is_voice(result):
+                continue  # a door, a fan or a key. It is not sent anywhere.
 
             status.set_state("thinking")
             print("\n  I heard you. Writing down your words...")
@@ -210,6 +237,8 @@ class Ears:
 
     def _hear_or_read(self, block):
         """Return typed words, or a finished recording, or None to keep listening."""
+        if status.paused.is_set():
+            return PAUSED
         typed = read_typed_line()
         if typed:
             return typed
@@ -282,6 +311,8 @@ class Ears:
             raise MentorError(f"I cannot use the microphone. ({error})")
 
     def write_down(self, samples):
+        if self.writer:
+            return self.writer.write_down(samples)
         sound = base64.b64encode(make_wav(samples)).decode()
         step = user_step(text_part("Write down this speech."),
                          data_part("audio", "audio/wav", sound))

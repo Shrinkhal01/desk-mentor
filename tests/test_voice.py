@@ -3,7 +3,7 @@ import tarfile
 
 import pytest
 
-from desk_mentor import kokoro_voice, voice
+from desk_mentor import download, kokoro_voice, voice
 from desk_mentor.errors import MentorError
 from desk_mentor.settings import load_settings
 from desk_mentor.speakable import make_speakable, say_number
@@ -131,16 +131,16 @@ def pretend_package():
 def test_download_unpacks_only_what_it_needs(monkeypatch, tmp_path):
     import hashlib
     package = pretend_package()
-    monkeypatch.setattr(kokoro_voice, "MODELS", tmp_path / "models")
-    monkeypatch.setattr(kokoro_voice, "FOLDER", tmp_path / "models" / "kokoro")
-    monkeypatch.setattr(kokoro_voice.requests, "get", lambda *a, **k: Reply(package))
+    monkeypatch.setattr(download, "MODELS", tmp_path / "models")
+    monkeypatch.setattr(kokoro_voice, "FOLDER", tmp_path / "models" / kokoro_voice.NAME)
+    monkeypatch.setattr(download.requests, "get", lambda *a, **k: Reply(package))
 
     with pytest.raises(MentorError, match="broken"):  # the checksum is wrong
-        kokoro_voice.download()
+        kokoro_voice.get()
     assert not kokoro_voice.is_downloaded()
 
     monkeypatch.setattr(kokoro_voice, "CHECKSUM", hashlib.sha256(package).hexdigest())
-    kokoro_voice.download()
+    kokoro_voice.get()
     words = kokoro_voice.Words(kokoro_voice.FOLDER / "words.db")
     assert words.sounds("stacks") == "stˈæks" and words.sounds("Boxes") == "bˈɑksᵻz"
     assert words.sounds("stack's") == "stˈæks" and words.sounds("deques") == "dˈɛks"

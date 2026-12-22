@@ -4,7 +4,7 @@ import pytest
 import requests
 
 from desk_mentor import gemini as gemini_file
-from desk_mentor.errors import MentorError
+from desk_mentor.errors import BusyError, LimitError, MentorError
 from desk_mentor.gemini import Gemini, read_audio, read_text
 from tests.fakes import spoken
 
@@ -98,3 +98,22 @@ def test_reads_only_real_output():
     steps = [{"type": "thought", "content": [{"type": "text", "text": "secret"}]}] + spoken("yes")
     assert read_text(steps) == "yes"
     assert read_audio(steps) == ""
+
+
+def used_up(time_left):
+    return Reply(429, {"error": {"message": f"limit: 20 per day. Please retry in {time_left} or upgrade"}})
+
+
+def test_a_limit_for_the_day_is_said_once_and_clearly(monkeypatch):
+    calls = prepare(monkeypatch, [used_up("15h36m55s"), used_up("2h0m1s")])
+    gemini = Gemini("key", ["backup"])
+    for _ in range(2):
+        with pytest.raises(LimitError, match="used up until"):
+            gemini.ask("main", [])
+    assert len(calls) == 2  # the second time it does not even ask
+
+
+def test_a_short_limit_is_not_a_limit_for_the_day(monkeypatch):
+    prepare(monkeypatch, [used_up("15h1m1s"), used_up("21.5s")])
+    with pytest.raises(BusyError):
+        Gemini("key", ["backup"]).ask("main", [])

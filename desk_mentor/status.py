@@ -5,9 +5,11 @@ In Terminal mode nobody listens, and the printed lines are enough.
 """
 
 import queue
+import threading
 
 listeners = []       # functions that get (kind, text)
 state = "off"        # off, preparing, listening, hearing, watching, looking, thinking, speaking, working
+paused = threading.Event()  # set while you want to be left alone. No microphone, no pictures
 typed_lines = None   # in the app, the words you typed in the window wait in this queue
 
 

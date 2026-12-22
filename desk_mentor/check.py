@@ -4,6 +4,7 @@ import io
 
 from PIL import Image, ImageDraw
 
+from . import hearing
 from .claude_brain import ClaudeBrain
 from .ears import Ears
 from .errors import MentorError, ToolError
@@ -65,6 +66,15 @@ def check_voice(gemini, settings):
     if voice.engine != settings["engine"]:
         raise MentorError(f"The {settings['engine']} voice does not work. See the line above.")
     return f"used the {voice.engine} voice. Did you hear it?"
+
+
+def check_ears(gemini, settings):
+    ears = Ears(gemini, settings["ears"])
+    print(f"  Microphone: {ears.microphone_name()}")
+    print("  Stay quiet for one second...")
+    ears.learn_the_room()
+    print("  Now please say: testing one two three")
+    return f'heard "{ears.write_down(ears.record()) or "nothing clear"}"'
 
 
 def run_check(settings):
@@ -140,6 +150,9 @@ def run_check(settings):
 
     test("NOTES (macOS may ask you to allow it)", test_notes)
 
+    if hearing.is_downloaded():
+        test("EARS (on this Mac)", lambda: check_ears(None, settings))
+
     keys = []
 
     def test_key():
@@ -160,16 +173,8 @@ def run_check(settings):
         if settings["voice"]["engine"] == "gemini":
             test("VOICE", lambda: check_voice(gemini, settings["voice"]))
 
-        ears = Ears(gemini, settings["ears"])
-
-        def test_ears():
-            print(f"  Microphone: {ears.microphone_name()}")
-            print("  Stay quiet for one second...")
-            ears.learn_the_room()
-            print("  Now please say: testing one two three")
-            return f'heard "{ears.write_down(ears.record()) or "nothing clear"}"'
-
-        test("EARS", test_ears)
+        if not hearing.is_downloaded():
+            test("EARS (Gemini writes down your words)", lambda: check_ears(gemini, settings))
 
     passed = sum(results)
     print(f"\n{passed} of {len(results)} parts work.")

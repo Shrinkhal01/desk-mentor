@@ -8,6 +8,7 @@ backup_models = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"]
 [ears]
 microphone = "MacBook"       # part of the mic's name. Empty = the Mac's default mic
 silence_seconds = 0.9        # how long you must be quiet before it answers
+engine = "mac"               # "mac" = written down on this Mac, free. "gemini" = better with strong accents, but has a daily limit
 gemini_model = "gemini-3.1-flash-lite"  # only writes down your words, so a small model is enough
 
 [eyes]

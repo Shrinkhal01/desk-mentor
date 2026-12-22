@@ -171,6 +171,9 @@ class Watcher:
 
     def _run(self):
         while not self.finished.wait(LOOK_EVERY_SECONDS):
+            if status.paused.is_set():
+                self.must_start_again.set()
+                continue
             try:
                 self.look_once(time.monotonic())
                 self.problems = 0

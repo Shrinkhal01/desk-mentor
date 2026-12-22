@@ -8,7 +8,7 @@ from desk_mentor.ears import (BLOCK_SIZE, SAMPLE_RATE, Ears, SpeechCatcher, bloc
                               make_wav)
 from tests.fakes import FakeGemini, spoken
 
-SETTINGS = {"gemini_model": "m", "silence_seconds": 1.0, "microphone": ""}
+SETTINGS = {"engine": "gemini", "gemini_model": "m", "silence_seconds": 1.0, "microphone": ""}
 
 
 def sound(seconds, level):
@@ -97,3 +97,37 @@ def test_unclear_sound_gives_no_words():
     samples = np.zeros(1600, dtype=np.int16)
     assert ears.write_down(samples) == ""
     assert ears.write_down(samples) == "open my notes"
+
+
+def test_noise_is_not_speech():
+    from desk_mentor.hearing import VoiceDetector
+    random = np.random.default_rng(3)
+    detector = VoiceDetector()
+    noise = random.normal(0, 900, 24000).astype(np.int16)
+    knocks = np.zeros(24000)
+    for start in (3000, 8000, 12000):
+        knocks[start:start + 400] = random.normal(0, 9000, 400) * np.exp(-np.arange(400) / 60)
+    assert not detector.is_voice(noise) and not detector.is_voice(knocks.astype(np.int16))
+
+
+def test_noise_is_never_sent_to_gemini(monkeypatch):
+    gemini = FakeGemini([spoken("hello")])
+    ears = Ears(gemini, SETTINGS)
+    sounds = [np.zeros(1600, dtype=np.int16), np.ones(1600, dtype=np.int16)]
+    monkeypatch.setattr(ears, "_run_microphone", lambda _: sounds.pop(0))
+    monkeypatch.setattr(ears.detector, "is_voice", lambda samples: samples.any())
+    assert ears.listen() == "hello" and len(gemini.questions) == 1
+
+
+def test_paused_means_no_microphone(monkeypatch):
+    from desk_mentor import ears as ears_file
+    from desk_mentor import status
+    ears = Ears(FakeGemini([]), SETTINGS)
+    typed = [None, None, "hello"]
+    monkeypatch.setattr(ears_file, "read_typed_line", lambda: typed.pop(0))
+    monkeypatch.setattr(ears, "_run_microphone", lambda _: 1 / 0)  # it must not be used
+    status.paused.set()
+    try:
+        assert ears.listen() == "hello"
+    finally:
+        status.paused.clear()

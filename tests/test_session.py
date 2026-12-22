@@ -4,7 +4,7 @@ from desk_mentor.errors import MentorError
 from desk_mentor.eyes import Eyes as RealEyes
 from desk_mentor.eyes import Photo
 from desk_mentor.live_reply import LiveReply
-from desk_mentor.session import Session
+from desk_mentor.session import Session, is_goodbye
 from desk_mentor.voice import Voice, clean_speech, wait_or_skip
 from tests.fakes import FakeGemini
 
@@ -165,3 +165,19 @@ def test_screenshot_is_made_smaller():
     text = RealEyes({"max_side": 1600}).encode(Photo(file.getvalue()))
     picture = Image.open(io.BytesIO(base64.b64decode(text)))
     assert picture.format == "JPEG" and picture.size[0] == 1600
+
+
+@pytest.mark.parametrize("words", [
+    "Goodbye!", "Um stop using the Mac. You can close for now.", "Okay, stop.", "Stop listening please.",
+    "Thanks. That's all for today.", "You can close now", "stop using the mat",
+])
+def test_these_words_close_it(words):
+    assert is_goodbye(words)
+
+
+@pytest.mark.parametrize("words", [
+    "Close the window", "Why does my loop never stop?", "Stop the server and start it again",
+    "How do I say goodbye in French", "", "Write a note that says bye to Sam",
+])
+def test_these_words_do_not_close_it(words):
+    assert not is_goodbye(words)

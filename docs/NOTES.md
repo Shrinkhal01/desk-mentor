@@ -82,6 +82,11 @@ These numbers are from the test computer. A Mac has other numbers.
 - It starts to watch only **after your first words**. Until then you see the sound bar, **because** you must know that it hears you.
 - In Terminal, each quiet check prints one "OK" line. The watcher subtracts this line from the picture, **because** it would otherwise see its own words as your work and ask the AI again and again.
 
+## Hearing on the Mac (`hearing.py`)
+- **Picture it:** a doorman and a secretary. The doorman (**Silero**) lets in only voices. The secretary (**Whisper**) writes down what they say.
+- Before, every noise was sent to Gemini, **because** nobody checked if it was a voice. This used up the free limit of the day. **Example:** the log had 8 sounds in a row without words = 8 wasted requests.
+- Whisper makes mistakes, such as "right mail" for "write milk". The AI knows this from its instructions, and uses the meaning that fits.
+
 ## Fast answers (`live_reply.py`)
 - **Picture it:** a waiter who brings each dish when it is ready, and does not wait for the whole meal.
 - Claude sends letters while it writes (**streaming**). We cut them at `.`, `?` and `!`, and say each sentence at once.

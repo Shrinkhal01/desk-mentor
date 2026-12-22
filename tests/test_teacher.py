@@ -196,7 +196,8 @@ def test_the_sound_bar_shows_until_the_teacher_watches(monkeypatch):
     bars = []
     monkeypatch.setattr(ears_file, "show_bar", lambda level, limit: bars.append(level))
     monkeypatch.setattr(ears_file, "read_typed_line", lambda: None)
-    ears = ears_file.Ears(None, {"gemini_model": "m", "silence_seconds": 1, "microphone": ""})
+    ears = ears_file.Ears(None, {"engine": "gemini", "gemini_model": "m",
+                                  "silence_seconds": 1, "microphone": ""})
     ears.catcher.limit = 120
     ears.watcher = Watcher(Eyes(), Brain(), SETTINGS)
     quiet = np.zeros(BLOCK_SIZE, dtype=np.int16)

@@ -1,16 +1,17 @@
 """Talks to the Gemini API. Ears, brain and voice all use this one file."""
 
+import re
 import time
 
 import requests
 
-from .errors import BusyError, MentorError
+from .errors import BusyError, LimitError, MentorError
 
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 TIMEOUT_SECONDS = 60
 TRIES = 3
 REST_SECONDS = 300        # leave a busy model alone for 5 minutes
-LONG_REST_SECONDS = 3600  # its limit is used up, so it needs much longer
+LONG_SECONDS = 600         # a limit that lasts longer than this is a limit for the day
 
 busy_until = {}  # model name -> the time when we may try it again. All sessions share it.
 
@@ -52,6 +53,8 @@ class Gemini:
         """Try the models in order, and skip the ones that are resting."""
         problem = None
         free = [name for name in models if time.time() >= busy_until.get(name, 0)]
+        if not free:
+            stop_at_the_limit(models)
 
         choices = free or models
         for name in choices:
@@ -61,13 +64,13 @@ class Gemini:
                 answer = self._send(body, TRIES if is_last else 1)
             except BusyError as error:
                 problem = error
-                rest = LONG_REST_SECONDS if error.limit_reached else REST_SECONDS
-                busy_until[name] = time.time() + rest
+                busy_until[name] = time.time() + (error.limit_seconds or REST_SECONDS)
                 continue
             if name != self.last_model.get(models[0], models[0]):
                 print(f"  (now using {name})")
             self.last_model[models[0]] = name
             return answer
+        stop_at_the_limit(models)
         raise problem
 
     def _send(self, body, tries):
@@ -91,7 +94,7 @@ class Gemini:
                 continue
             if reply.status_code in (404, 429):
                 # Unknown model, or its limit is used up. Another model may still work.
-                raise BusyError(explain_error(reply), limit_reached=reply.status_code == 429)
+                raise BusyError(explain_error(reply), limit_seconds=limit_seconds(reply))
             if reply.status_code != 200:
                 raise MentorError(explain_error(reply))
             try:
@@ -100,6 +103,27 @@ class Gemini:
                 problem = MentorError("Gemini sent an answer I cannot read. Please try again.")
 
         raise problem
+
+
+def stop_at_the_limit(models):
+    """If every model is used up for hours, say until when. Asking again would not help."""
+    free_again = min(busy_until.get(name, 0) for name in models)
+    if free_again - time.time() >= LONG_SECONDS:
+        clock = time.strftime("%I:%M %p", time.localtime(free_again)).lstrip("0")
+        raise LimitError(f"Gemini's free limit is used up until {clock}.")
+
+
+def limit_seconds(reply):
+    """Read "Please retry in 15h36m55s" from a limit message. 0 if it is not a limit."""
+    if reply.status_code != 429:
+        return 0
+    try:
+        message = str(reply.json()["error"]["message"])
+    except (ValueError, KeyError, TypeError):
+        message = ""
+    found = re.search(r"retry in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?", message)
+    hours, minutes, seconds = (float(part or 0) for part in found.groups()) if found else (0, 1, 0)
+    return max(1, hours * 3600 + minutes * 60 + seconds)
 
 
 def explain_error(reply):

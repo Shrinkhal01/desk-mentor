@@ -31,21 +31,32 @@ macOS will ask to let your terminal use the **Microphone** and **Screen Recordin
 ./start
 ```
 
-The app opens in the background, and you can close the Terminal window. Look for the **eye** at the top of your screen.
+The app opens in the background, and you can close the Terminal window. You see only a small **eye** in the corner at the top right. Words appear next to it when there is something to say, and then they go away. After a few quiet seconds, the eye becomes dim.
 
 | The eye | It means |
 |---|---|
 | open, blinks sometimes | it listens or watches |
+| grows a little | it hears you |
 | looks from side to side | it reads your screen or thinks |
 | sound waves light up | it speaks |
-| closed | it is off, or you said "close your eyes" |
+| green rays | your code looks fine |
+| closed | paused: no microphone and no pictures |
 
-- **Click the bar** to type, read the conversation or end the session. **Drag it** to move it.
+**To pause it:** click the eye. Click it again to go on.
+
+**To stop it completely**, do one of these. Nothing stays on your screen or in the background:
+
+- Say **"stop"**, **"goodbye"** or **"you can close now"**.
+- Rest the mouse on the eye and click **Stop**, or right click the eye.
+- In Terminal: `./start --stop`
+
+Other things to know:
+
+- Drag the eye to another place. It remembers it.
+- Rest the mouse on the eye and click **Type** to write and to read the conversation.
 - Speak normally, then stop. It starts to answer while it is still thinking about the rest.
-- Press **Skip** to stop what it is saying.
-- Say **"close your eyes"** to stop screenshots, and **"open your eyes"** to allow them again.
+- Say **"close your eyes"** to stop only the pictures.
 - When it only guides you, say **"done"** after each step.
-- Say **"goodbye"** to finish. The icon in the menu bar has **Quit**.
 
 To skip the start window: `./start --brain claude --talk voice --do teach`
 
@@ -69,6 +80,16 @@ This makes **desk-mentor.app** in your own Applications folder. Start it from Sp
 
 This downloads **Kokoro** (350 MB, once). It runs on your Mac, so it has no daily limit and needs no key. It uses about 600 MB of memory while it is on. If your Mac is slow, choose "it types", or set `engine = "mac"`. Without it, the Mac's built-in voice speaks. Choose the voice in `settings.toml` under `kokoro_voice`, and how fast it talks under `kokoro_speed`.
 
+## Let your Mac write down your speech
+
+```
+./start --get-ears
+```
+
+This downloads **Whisper** (210 MB, once). Your voice then stays on your Mac, answers come faster, and speaking does not use up your free Gemini limit. It needs about 230 MB of memory. If it often mishears you, set `engine = "gemini"` under `[ears]` in `settings.toml`.
+
+A small voice detector ignores noise in the room, with or without Whisper.
+
 ## Live teacher
 
 Choose **Teach me live**, say what you are working on, and start. You do all the typing.
@@ -79,9 +100,9 @@ You: "I am solving binary search in Java."
 Mentor: "Look at line 3. Which cell can mid read in the last step?"
 ```
 
-- It looks after you **stop typing for 1.5 seconds**, and at most every 8 seconds. The bar says **Looks OK** when it finds no mistake. A still screen costs nothing.
+- It looks after you **stop typing for 1.5 seconds**, and at most every 8 seconds. The rays of the eye turn **green** when it finds no mistake. A still screen costs nothing.
 - Ask for more: **"bigger hint"**, **"show me"**, **"is this right?"**, **"what is the complexity?"**
-- Hints appear in the bar at the top, so your code window does not hide them.
+- Hints appear next to the eye, so your code window does not hide them.
 - It does not help in exams, job tests or running contests.
 
 There are four ways to talk: you speak or type, and it speaks or types.
@@ -115,7 +136,7 @@ Choose **Gemini** or **Claude**, then **Do the work for me on this Mac**. Say th
 
 | Part | File | Job |
 |---|---|---|
-| **E**ars | `ears.py` | Records until you stop talking. Gemini turns the sound into text |
+| **E**ars | `ears.py`, `hearing.py` | Records until you stop talking, and turns the sound into text |
 | **E**yes | `eyes.py` | Takes one picture of the main screen |
 | **B**rain | `gemini_brain.py`, `claude_brain.py` | Decides the next step |
 | Teacher | `watcher.py` | Sees when your screen changes, and asks the brain to check it |
@@ -132,7 +153,8 @@ The AI's instructions are in `teacher.md` (live teacher), `guide.md` (only guide
 ## Privacy and cost
 
 - **Every time you speak, a picture of your main screen goes to the AI you chose.** Close passwords, bank pages and private chats first.
-- Your voice always goes to Gemini, even when Claude is the brain. Text chat with Claude (`--talk text`) does not use Gemini.
+- With `--get-ears`, your voice never leaves your Mac. Without it, your voice goes to Gemini, even when Claude is the brain.
+- When the free Gemini limit is used up, it tells you until when, and offers to go on with Claude.
 - The AI does not see the desk-mentor windows. They are grey in its pictures.
 - desk-mentor deletes each screenshot from your Mac at once. The words of your last session stay in `run/log.txt` until the next start. This file is not sent to GitHub. Google and Anthropic handle what they receive under their own terms.
 - Gemini may charge you if billing is on for your key. The tokens used are shown when you finish.
@@ -175,3 +197,5 @@ Replace `assets/logo-source.png`, then run `.venv/bin/python tools/make_logo.py`
 ## License
 
 MIT
+
+The file `assets/silero_vad.onnx` is [Silero VAD](https://github.com/snakers4/silero-vad), also MIT. Kokoro is Apache 2.0 and Whisper is MIT. They are downloaded, and are not part of this repository.

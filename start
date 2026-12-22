@@ -30,8 +30,9 @@ fi
 RUN=".venv/bin/python -m desk_mentor"
 RUNNING="^[^ ]*[Pp]ython[^ ]* -m desk_mentor"
 
-# --restart closes the running desk-mentor first, for example after an update.
-if [ "$1" = "--restart" ]; then
+# --stop closes desk-mentor. --restart closes it and starts it again, for example after an update.
+if [ "$1" = "--restart" ] || [ "$1" = "--stop" ]; then
+    WISH="$1"
     shift
     pkill -f "$RUNNING" && echo "Closing the old desk-mentor..."
     for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -39,20 +40,22 @@ if [ "$1" = "--restart" ]; then
         sleep 1
     done
     pkill -9 -f "$RUNNING"  # it did not close by itself
+    [ "$WISH" = "--stop" ] && echo "desk-mentor is closed." && exit 0
 fi
 
 # These options need this Terminal window.
 for option in "$@"; do
     case "$option" in
         --make-app) exec ./make-app ;;
-        --terminal|--check|--save-key|--get-voice|--help|-h) exec $RUN "$@" ;;
+        --terminal|--check|--save-key|--get-voice|--get-ears|--help|-h) exec $RUN "$@" ;;
     esac
 done
 
 if pgrep -f "$RUNNING" > /dev/null; then
     mkdir -p run
     touch run/show  # the running app shows itself
-    echo "desk-mentor is already running. Look at the top of your screen."
+    echo "desk-mentor is already running. Look for the eye on your screen."
+    echo "To close it, use: ./start --stop"
     echo "To load a new version, use: ./start --restart"
     exit 0
 fi
@@ -67,4 +70,4 @@ if ! kill -0 "$APP" 2>/dev/null; then
     wait "$APP"
     exit $?
 fi
-echo "desk-mentor is at the top of your screen. You can close this window."
+echo "desk-mentor is running. You can close this window. To close desk-mentor: ./start --stop"
