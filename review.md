@@ -209,3 +209,19 @@ Shrinkhal drew a new eye in four pictures, and wanted no "funky stuff on the scr
 Processor use of the eye: 0.6% of one core while it waits, about 1% while it moves. 221 tests pass.
 
 **Not tested yet:** how it looks on the real Mac, with the notch and the real fonts.
+
+## Phase 11: version 1.2.1, two repairs
+
+Shrinkhal set an alarm by typing. The chat window covered the Clock app, Claude tried to drag the window away, and the session paused. He also could not get through the permission step. All of it was repeated with the real DeskDive and its real card.
+
+| Found | Fixed by | New rule |
+|---|---|---|
+| A window of 430 x 400 for one line of text | One slim bar that closes after Return | Take only as much screen as the task needs |
+| **Every Confirm was refused**, because our eye moved while the card was open | Our windows freeze during each step | Test together with the other program, up to the last click |
+| Our eye and DeskDive's card were on the same layer | We are one layer lower | Decide who is on top, do not leave it to chance |
+| Claude ended its turn at the card, so nobody went on after Confirm | Claude's clicks go through desk-mentor, which waits for you | One place decides, for both brains |
+| After a pause you had to type "continue" | A Continue button | If there is one obvious answer, make it a button |
+
+My mistake: in Phase 6 I tested that the card opens, and that it closes after 10 seconds. I never clicked Confirm while our eye was on the screen. 233 tests pass, and the new ones check this.
+
+**Not tested yet:** the bar on the real Mac. It should take the keys without making your app inactive, and I can only test that part on a Mac.

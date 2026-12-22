@@ -205,8 +205,19 @@ def test_these_words_do_not_close_it(words):
 
 
 class ReadyHands:
+    now = "ready"
+
     def ready(self):
         return True
+
+    def state(self):
+        return self.now
+
+    def pause_note(self):
+        return "Paused."
+
+    def wait_until_you_let_go(self):
+        pass
 
     def resume(self):
         pass
@@ -250,3 +261,14 @@ def test_a_long_first_sentence_starts_at_the_comma():
     short = LiveReply()
     short.add("Yes, that is right. ")
     assert short.parts.get_nowait() == "Yes, that is right."
+
+
+def test_a_pause_is_told_to_the_app_and_it_never_goes_on_by_itself(monkeypatch):
+    from desk_mentor import status
+    news = []
+    monkeypatch.setattr(status, "listeners", [lambda *item: news.append(item)])
+    hands, brain = ReadyHands(), Brain()
+    hands.now = "paused"
+    lines = iter(["set an alarm", "bye"])
+    Session(lambda: next(lines), Eyes(), brain, None, hands=hands).run()
+    assert ("touched", "Paused.") in news and len(brain.seen) == 1

@@ -1,6 +1,7 @@
 import base64
 import io
 import sys
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import numpy as np
@@ -30,6 +31,12 @@ class FakeHands:
 
     def ready(self):
         return True
+
+    def wait_until_you_let_go(self):
+        pass
+
+    def stand_still(self):
+        return nullcontext()
 
     def quick_tools(self):
         return SimpleNamespace(do=lambda *action: self.used.append(action))

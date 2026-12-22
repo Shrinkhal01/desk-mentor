@@ -1,6 +1,7 @@
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -75,7 +76,7 @@ def test_with_hands_a_crash_is_never_repeated_by_itself(claude, monkeypatch):
     """Some clicks may be done already. Doing them twice could do harm."""
     monkeypatch.setenv("FAKE_CLAUDE", "crash_on_2")
     claude.think("hello", None)
-    claude.hands = object()
+    claude.hands = SimpleNamespace(new_request=lambda say: None)
     with pytest.raises(MentorError, match="stopped"):
         claude.think("send the mail", None)
 

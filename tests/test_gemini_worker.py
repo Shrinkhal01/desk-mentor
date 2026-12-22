@@ -125,13 +125,15 @@ def results_of(gemini):
 
 def test_it_waits_for_your_ok_and_then_goes_on(work, desk, monkeypatch):
     news = []
-    clock = SimpleNamespace(monotonic=time.monotonic, sleep=lambda _: desk.write_text("ready standard"))  # you click
+    clock = SimpleNamespace(monotonic=time.monotonic,
+                            sleep=lambda _: desk.write_text("ready standard"))  # you click
     monkeypatch.setattr(hands_file, "time", clock)
     monkeypatch.setattr(hands_file.news, "listeners", [lambda *item: news.append(item)])
     reply, done, _, _ = work([[call("type_text", text="needs ok")],
                               [call("type_text", text="more")], spoken("Done.")])
     assert reply == "Done." and len(done) == 2
-    assert ("asking", "yes") in news and news[-1][0] != "asking" or ("asking", "") in news
+    still = [text for kind, text in news if kind == "freeze"]
+    assert still == ["", ""]  # nothing of ours moves in both steps (without the app: only the end)
 
 
 def test_a_closed_card_is_explained_and_you_can_continue(work, desk, monkeypatch):

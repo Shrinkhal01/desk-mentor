@@ -211,8 +211,9 @@ class Quick:
         return find_name(match[1], self.apps) if match else None
 
     def _use_hands(self, name, details):
-        if self.hands.quick_tools().do(name, details) and not self.hands.wait_for_your_ok():
-            raise ToolError("You did not confirm it.")
+        with self.hands.stand_still():
+            if self.hands.quick_tools().do(name, details) and not self.hands.wait_for_your_ok():
+                raise ToolError("You did not confirm it.")
 
     def _remember(self, what):
         self.done.append(what)

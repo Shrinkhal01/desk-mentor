@@ -1,7 +1,9 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 
+from desk_mentor import hands as hands_file
 from desk_mentor.claude_brain import ClaudeBrain, read_progress
 from desk_mentor.errors import MentorError
 from desk_mentor.hands import Hands, describe_tool
@@ -99,8 +101,8 @@ def test_claude_gets_the_screen_tools_and_nothing_else(desk, monkeypatch):
     command = started[0]
     assert command[command.index("--tools") + 1] == ""
     allowed = command[command.index("--allowedTools") + 1].split(",")
-    notes = {"mcp__notes__write_note", "mcp__notes__change_note"}
-    assert all(name.startswith("mcp__deskdive__") for name in set(allowed) - notes)
+    notes = {"mcp__mentor__write_note", "mcp__mentor__change_note"}
+    assert all(name.startswith("mcp__mentor__") for name in set(allowed) - notes)
 
 
 def test_shows_what_claude_is_doing():
@@ -116,3 +118,47 @@ def test_shows_what_claude_is_doing():
     assert describe_tool(act, {"update": launch}) == "Opening Notes"
     page = {"semantic_action": {"intent": "open_url", "target": "https://mail.google.com/mail/u/0"}}
     assert describe_tool(act, {"action": page}) == "Opening mail.google.com"  # not "semantic_action"
+
+
+def test_claude_waits_for_your_ok_inside_one_step(desk, monkeypatch):
+    """Issue 4: Claude ended its turn, and after Confirm nobody went on."""
+    from desk_mentor.claude_tools import ClaudeTools
+    desk.write_text("ready standard")
+    hands = Hands({"ask_before": "risky"})
+    tools = ClaudeTools(hands)
+    said, order = [], []
+    monkeypatch.setattr(hands_file.news, "listeners", [lambda *item: order.append(item)])
+    monkeypatch.setattr(hands_file.news, "in_app", lambda: True)
+    monkeypatch.setattr(hands_file.news, "LONGEST_WAIT_SECONDS", 0)
+
+    def click(state):
+        clock = SimpleNamespace(sleep=lambda _: desk.write_text(f"{state} standard"))
+        monkeypatch.setattr(hands_file, "time", clock)
+    act = {"action": {"text": "needs ok"}}
+    hands.new_request(said.append)
+    click("ready")
+    assert "go on" in tools.use("desktop_act", act)["content"][0]["text"]
+    click("paused")
+    assert "Stop here" in tools.use("desktop_act", act)["content"][0]["text"]
+    tools.close()
+    assert len(said) == 1 and "Confirm" in said[0]                    # it asks only once
+    assert order == [("freeze", "yes"), ("freeze", "")] * 2           # and nothing of ours moves
+
+
+def test_it_starts_only_when_your_hand_is_still(desk, monkeypatch):
+    desk.write_text("ready standard")
+    hands = Hands({"ask_before": "risky"})
+    seconds = [0.0, 0.1, 0.2, 0.6]
+    monkeypatch.setattr(hands_file, "can_see_input", lambda: True)
+    monkeypatch.setattr(hands_file, "seconds_since_input", lambda: seconds.pop(0))
+    hands.wait_until_you_let_go()
+    assert seconds == []
+
+
+def test_a_card_that_was_not_confirmed_has_its_own_words(desk, monkeypatch):
+    hands = Hands({"ask_before": "risky"})
+    paused = {"session": {"state": "paused", "pause_cause": {"review": "expired"}}}
+    monkeypatch.setattr(hands, "_status", lambda: paused)
+    assert "10 seconds" in hands.pause_note() and hands.why_paused()
+    paused["session"]["pause_cause"] = {"review": "target_changed"}
+    assert "changed" in hands.pause_note()

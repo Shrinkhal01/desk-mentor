@@ -157,6 +157,8 @@ class Session:
             status.set_state("thinking")
             print("  thinking...")
         self.answer(words, picture)
+        if self.hands and self.hands.state() == "paused":
+            status.tell("touched", self.hands.pause_note())  # the app shows a Continue button
         return True
 
     def answer(self, words, picture):
@@ -194,6 +196,7 @@ class Session:
         if not self.eyes.open:
             self.reply("I cannot work with my eyes closed. Say: open your eyes.")
             return False
+        self.hands.wait_until_you_let_go()
         if command in CONTINUE:
             self.hands.resume()
             return True

@@ -23,7 +23,8 @@ MOST_PICTURES = 15  # then start a fresh Claude, because old pictures use up you
 HANDS_NOTES = """
 YOUR TOOLS
 - Call desktop_observe before you act, and again after each action. Use the newest picture for positions.
-- If a result says "reviewing", nothing has happened yet. Tell me to click Confirm or Cancel on DeskDive's card, and stop.
+- Some actions need my OK. Then the result comes only after I have decided, and it tells you what to do next.
+- If a result says that the session is paused, I used the mouse or the keyboard. Stop at once, and say in one short sentence how far you are. I have a Continue button, so do not explain how to go on.
 - If an action fails, observe first. It may be half done, so never type the same text twice.
 - Open apps and websites with desktop_act and semantic_action: launch_app or open_url.
 """
@@ -73,6 +74,8 @@ class ClaudeBrain:
             self.close()
 
         self.interrupted = self.got_answer = False
+        if self.hands:
+            self.hands.new_request(on_piece)
         try:
             return self._send_once(words, picture, on_piece)
         except ClaudeStopped:

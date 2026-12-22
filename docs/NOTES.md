@@ -40,6 +40,14 @@ Remember the parts: **EEBVH** = "**E**very **E**lephant **B**rings **V**egetable
 - **Escape twice** = stop -> only "continue" starts it again, **because** a wrongly heard word must not undo an emergency stop.
 - We stop DeskDive at the end only if we started it, **because** another app may be using it.
 
+## Confirm, and why nothing may move (`claude_tools.py`, `relay.py`)
+- **Picture it:** a photographer says "hold still", takes a picture, and compares it with a second one. If you moved, the picture is thrown away.
+- DeskDive takes a picture before its Confirm card. When you click, it takes another one. If they differ, it **refuses your click**, **because** the button may now be a different one.
+- What moved was **our own eye**. So we cancelled your OK by ourselves. Now all our windows freeze during each step.
+- Claude's clicks used to go directly to DeskDive, and we only watched. Now they go **through us** (a **proxy**), **because** only then we can freeze first and wait for your Confirm.
+- `relay.py` is a pipe: Claude Code starts it, and it carries each line to the running desk-mentor through a **socket**, a private door between two programs.
+- After a pause it **never** goes on by itself, **because** the pause is your emergency brake. The Continue button is your new permission.
+
 ## Gemini at work (`gemini_worker.py`, `tools.py`)
 - **Picture it:** a cook who tastes after every step. Look -> pick one action -> do it -> look again, until it is finished.
 - This circle is called an **agent loop**. **Example:** open Notes, cmd+n, type "milk, eggs", look, report = 3 actions and 4 questions to Gemini.
@@ -98,6 +106,7 @@ These numbers are from the test computer. A Mac has other numbers.
 
 ## The window (`app.py`, `window.py`)
 - **Picture it:** a shop. The seller (window) talks to you, and the baker (second thread) works at the back. If the seller also baked, nobody would answer you, and the window would freeze.
+- To type, a small bar takes the keys, but the app that you use stays the active one, like in Spotlight.
 - They talk in two ways: the baker shouts **news** (`status.tell`), and the seller puts your words in a **queue**.
 - The eye and its label **never take the keyboard**, **because** you are typing code in another app.
 - Our own windows are painted grey in the photo, **because** the AI must judge your code and not its own hints.

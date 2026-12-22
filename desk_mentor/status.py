@@ -10,6 +10,8 @@ import threading
 listeners = []       # functions that get (kind, text)
 state = "off"        # off, preparing, listening, hearing, watching, looking, thinking, speaking, working
 paused = threading.Event()  # set while you want to be left alone. No microphone, no pictures
+windows_are_still = threading.Event()  # the app sets it
+LONGEST_WAIT_SECONDS = 0.5
 typed_lines = None   # in the app, the words you typed in the window wait in this queue
 
 
@@ -35,6 +37,18 @@ def step(text):
     """What it does right now, such as "Opening Notes". The label under the eye shows it."""
     print(f"  ... {text}", flush=True)
     tell("step", text)
+
+
+def stand_still():
+    """Our windows stop moving, and we wait until they do."""
+    if in_app():
+        windows_are_still.clear()
+        tell("freeze", "yes")
+        windows_are_still.wait(LONGEST_WAIT_SECONDS)
+
+
+def move_again():
+    tell("freeze", "")
 
 
 def note(text):

@@ -1,14 +1,15 @@
 import json
+import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
+from desk_mentor.claude_tools import ClaudeTools
 from desk_mentor.errors import ToolError
+from desk_mentor.hands import Hands
 from desk_mentor.notes import Notes, make_body
-from desk_mentor.settings import PROJECT_FOLDER
 
 
 @pytest.fixture
@@ -62,7 +63,11 @@ def test_says_how_to_allow_it(note, monkeypatch):
         Notes().write("x", ["y"], "plain")
 
 
-def test_claude_gets_the_same_tools(note):
+def test_claude_gets_its_tools_through_the_relay(note, desk):
+    """The way of a real session: Claude Code -> relay -> desk-mentor."""
+    desk.write_text("ready standard")
+    tools = ClaudeTools(Hands({"ask_before": "risky"}))
+    server = tools.server()
     lines = [
         {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
         {"method": "notifications/initialized"},
@@ -70,14 +75,21 @@ def test_claude_gets_the_same_tools(note):
         {"id": 3, "method": "tools/call", "params": {"name": "write_note", "arguments": {
             "title": "Shopping", "lines": ["milk"], "style": "bullets"}}},
         {"id": 4, "method": "tools/call", "params": {"name": "write_note", "arguments": {}}},
+        {"id": 5, "method": "tools/call", "params": {"name": "desktop_observe", "arguments": {}}},
+        {"id": 6, "method": "tools/call", "params": {"name": "session_resume", "arguments": {}}},
     ]
-    result = subprocess.run([sys.executable, "-m", "desk_mentor.notes_server"], text=True,
-                            input="\n".join(json.dumps(line) for line in lines),
-                            capture_output=True, cwd=PROJECT_FOLDER)
+    result = subprocess.run([server["command"], *server["args"]], text=True, timeout=20,
+                            input="\n".join(json.dumps(line) for line in lines) + "\n",
+                            capture_output=True, env={**os.environ, **server["env"]})
+    tools.close()
     answers = [json.loads(line)["result"] for line in result.stdout.splitlines()]
-    assert [tool["name"] for tool in answers[1]["tools"]] == ["write_note", "change_note"]
+    assert len(answers) == 6
+    names = [tool["name"] for tool in answers[1]["tools"]]
+    assert "desktop_act" in names and "write_note" in names and "session_resume" not in names
     assert "milk" in answers[2]["content"][0]["text"] and not answers[2]["isError"]
-    assert answers[3]["isError"] and len(answers) == 4
+    assert answers[3]["isError"]
+    assert answers[4]["content"][0]["type"] == "image"
+    assert answers[5]["isError"]  # only you may end a pause, never Claude
 
 
 def test_the_check_changes_nothing(note):
