@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Shrinkhal01/desk-mentor/releases"><img src="https://img.shields.io/github/v/release/Shrinkhal01/desk-mentor?color=E95420&label=release" alt="Latest release"></a>
+  <a href="https://github.com/Shrinkhal01/desk-mentor/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/Shrinkhal01/desk-mentor/tests.yml?branch=main&label=tests" alt="Tests"></a>
   <img src="https://img.shields.io/badge/platform-macOS-77216F" alt="Runs on macOS">
   <img src="https://img.shields.io/badge/python-3.11%2B-300A24" alt="Python 3.11 or newer">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555555" alt="MIT license"></a>
@@ -80,7 +81,7 @@ More in the [guide](docs/GUIDE.md).
                                            DeskDive
 ```
 
-Simple requests such as "open Notes" or "scroll down" skip the brain. They take about half a second and cost nothing.
+Simple requests such as "open Notes" or "scroll down" skip the brain. They cost nothing. In tests with a stand-in AI, "open Notes" took about half a second. The time on a real Mac is not measured yet.
 
 ## Learn more
 
