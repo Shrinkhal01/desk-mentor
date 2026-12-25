@@ -31,7 +31,7 @@ One look for everything, and a calm screen.
 
 Faster. It begins while you are still talking.
 
-- **Quick lane:** "open Notes", "new tab", "scroll down", "search YouTube for..." and "type..." need no AI. They take about half a second and do not use your daily limit
+- **Quick lane:** "open Notes", "new tab", "scroll down", "search YouTube for..." and "type..." need no AI and do not use your daily limit. In tests with a stand-in AI, "open Notes" took about half a second
 - **Early start:** in "Open Notes and write a list", Notes opens before you finish the sentence
 - **Less waiting:** no fixed 2.5 seconds after an app opens, the first picture is taken early, and a finished note needs no second question
 - **New place:** the eye is at the top in the middle, with a small label under it. The square stops only the current answer

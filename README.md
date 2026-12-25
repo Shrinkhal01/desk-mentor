@@ -81,7 +81,7 @@ More in the [guide](docs/GUIDE.md).
                                            DeskDive
 ```
 
-Simple requests such as "open Notes" or "scroll down" skip the brain. They take about half a second and cost nothing.
+Simple requests such as "open Notes" or "scroll down" skip the brain. They cost nothing. In tests with a stand-in AI, "open Notes" took about half a second. The time on a real Mac is not measured yet.
 
 ## Learn more
 
